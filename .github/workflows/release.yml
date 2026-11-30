@@ -9,7 +9,7 @@ permissions:
   contents: read
 
 jobs:
-  # GitHub 托管 runner：构建 manager 镜像推到 ghcr（带 provenance/SBOM），构建 lb-agent，
+  # GitHub 托管 runner：构建 manager 与 cloud-provider 镜像推到 ghcr（带 provenance/SBOM），构建 lb-agent，
   # 以 annotated tag 的说明创建 GitHub Release 并附上 lb-agent。不需要内网。
   build:
     runs-on: ubuntu-26.04
@@ -18,9 +18,10 @@ jobs:
       contents: write   # GitHub Release
       packages: write   # ghcr
     outputs:
-      digest: ${{ steps.image.outputs.digest }}
+      manager: ${{ steps.image.outputs.manager }}
+      cloud-provider: ${{ steps.image.outputs.cloud-provider }}
     env:
-      IMAGE: ghcr.io/${{ github.repository_owner }}/ayatori-manager
+      REGISTRY: ghcr.io/${{ github.repository_owner }}
       TAG: ${{ github.ref_name }}
     steps:
       - name: Checkout
@@ -31,7 +32,8 @@ jobs:
       - name: Set up Go
         uses: ./.github/actions/setup-go
 
-      - name: Build and push image
+      # 两个镜像出自同一 Dockerfile 的不同 target：控制面用默认 target，workload 集群只拉 cloud-provider。
+      - name: Build and push images
         id: image
         env:
           GH_TOKEN: ${{ github.token }}
@@ -39,12 +41,17 @@ jobs:
           set -euo pipefail
           printf '%s' "$GH_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin >/dev/null
           docker buildx create --name ci-builder --driver docker-container --use >/dev/null
-          docker buildx build --platform linux/amd64 --tag "${IMAGE}:${TAG}" \
-            --build-arg "VERSION=${TAG}" \
-            --provenance=mode=max --sbom=true --metadata-file metadata.json --push .
-          digest="$(jq -er '."containerimage.digest"' metadata.json)"
-          echo "digest=$digest" >> "$GITHUB_OUTPUT"
-          printf '## Published image\n\n- `%s@%s`\n' "$IMAGE" "$digest" >> "$GITHUB_STEP_SUMMARY"
+          printf '## Published images\n\n' >> "$GITHUB_STEP_SUMMARY"
+          for target in manager cloud-provider; do
+            image="${REGISTRY}/ayatori-${target}"
+            target_args=(); [ "$target" = manager ] || target_args=(--target "$target")
+            docker buildx build --platform linux/amd64 --tag "${image}:${TAG}" "${target_args[@]}" \
+              --build-arg "VERSION=${TAG}" \
+              --provenance=mode=max --sbom=true --metadata-file metadata.json --push .
+            digest="$(jq -er '."containerimage.digest"' metadata.json)"
+            echo "${target}=${digest}" >> "$GITHUB_OUTPUT"
+            printf -- '- `%s@%s`\n' "$image" "$digest" >> "$GITHUB_STEP_SUMMARY"
+          done
 
       # LB agent 跑在 LB 主机上而不是 k8s 里，以 release 附件发布：homelab-cookbooks 的
       # verified_release 按同一 release 中的 checksums 校验 tarball 后安装（与 lego、dataplaneapi 相同）。
@@ -78,13 +85,14 @@ jobs:
       - name: Publish GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
-          DIGEST: ${{ steps.image.outputs.digest }}
+          MANAGER: ${{ steps.image.outputs.manager }}
+          CLOUD_PROVIDER: ${{ steps.image.outputs.cloud-provider }}
         run: |
           set -euo pipefail
           git fetch --quiet --force origin "refs/tags/${TAG}:refs/tags/${TAG}"
           # %(contents) 含签名 tag 的签名块；只取标题与正文。
-          artifacts="$(printf '## 制品\n\n- manager 镜像：`%s@%s`（内网 `zot.lab.ddupan.top/panxiao81/ayatori-manager@%s`）\n- Flux 清单：本 tag 的 `deploy/flux`\n- CLI：`ayatori_<版本>_<os>_<arch>.tar.gz`（Linux、macOS），校验和见 `*_checksums.txt`\n' \
-            "$IMAGE" "$DIGEST" "$DIGEST")"
+          artifacts="$(printf '## 制品\n\n- manager 镜像：`%s/ayatori-manager@%s`（内网 `zot.lab.ddupan.top/panxiao81/ayatori-manager@%s`）\n- cloud-provider 镜像：`%s/ayatori-cloud-provider@%s`（内网 `zot.lab.ddupan.top/panxiao81/ayatori-cloud-provider@%s`）\n- Flux 清单：本 tag 的 `deploy/flux`\n- CLI：`ayatori_<版本>_<os>_<arch>.tar.gz`（Linux、macOS），校验和见 `*_checksums.txt`\n' \
+            "$REGISTRY" "$MANAGER" "$MANAGER" "$REGISTRY" "$CLOUD_PROVIDER" "$CLOUD_PROVIDER")"
           prerelease=(); [[ "$TAG" == *-* ]] && prerelease=(--prerelease)
           if gh release view "$TAG" >/dev/null 2>&1; then
             # 重跑时替换上一次追加的制品一节（digest 可能变了）。
@@ -114,12 +122,14 @@ jobs:
         uses: ddupan/ci-actions/spiffe-jwt-svid@v1
         with:
           audience: zot
-      - name: Copy image to zot
+      - name: Copy images to zot
         env:
           SVID: ${{ steps.svid.outputs.svid }}
           GH_TOKEN: ${{ github.token }}
-          SOURCE: ghcr.io/${{ github.repository_owner }}/ayatori-manager@${{ needs.build.outputs.digest }}
-          TARGET: zot-push.lab.ddupan.top/panxiao81/ayatori-manager:${{ github.ref_name }}
+          SOURCE: ghcr.io/${{ github.repository_owner }}
+          TAG: ${{ github.ref_name }}
+          MANAGER: ${{ needs.build.outputs.manager }}
+          CLOUD_PROVIDER: ${{ needs.build.outputs.cloud-provider }}
         run: |
           set -euo pipefail
           export DOCKER_CONFIG
@@ -127,8 +137,13 @@ jobs:
           trap 'rm -rf -- "$DOCKER_CONFIG"' EXIT
           printf '%s' "$GH_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin >/dev/null
           printf '%s' "$SVID" | docker login zot-push.lab.ddupan.top --username zot --password-stdin >/dev/null
-          docker buildx imagetools create --tag "$TARGET" "$SOURCE"
-          # policy 按 digest 引用镜像：zot 上的 digest 必须与 ghcr 的相同。
-          copied="$(docker buildx imagetools inspect "$TARGET" --format '{{json .Manifest}}' | jq -er .digest)"
-          [ "$copied" = "${SOURCE#*@}" ] || { echo "digest changed in copy: $copied" >&2; exit 1; }
-          printf '## zot\n\n- `zot.lab.ddupan.top/panxiao81/ayatori-manager@%s`\n' "$copied" >> "$GITHUB_STEP_SUMMARY"
+          printf '## zot\n\n' >> "$GITHUB_STEP_SUMMARY"
+          for pair in "ayatori-manager@${MANAGER}" "ayatori-cloud-provider@${CLOUD_PROVIDER}"; do
+            name="${pair%@*}" digest="${pair#*@}"
+            target="zot-push.lab.ddupan.top/panxiao81/${name}:${TAG}"
+            docker buildx imagetools create --tag "$target" "${SOURCE}/${pair}"
+            # policy 按 digest 引用镜像：zot 上的 digest 必须与 ghcr 的相同。
+            copied="$(docker buildx imagetools inspect "$target" --format '{{json .Manifest}}' | jq -er .digest)"
+            [ "$copied" = "$digest" ] || { echo "digest changed in copy of $name: $copied" >&2; exit 1; }
+            printf -- '- `zot.lab.ddupan.top/panxiao81/%s@%s`\n' "$name" "$copied" >> "$GITHUB_STEP_SUMMARY"
+          done

@@ -92,8 +92,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: cloud-provider
-          image: ayatori-manager
-          command: [/cloud-provider]
+          image: ayatori-cloud-provider
           args:
             - --ayatori-ca-file=/etc/ayatori/ca.crt
           env:

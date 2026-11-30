@@ -82,7 +82,7 @@ subjects:
 
 ### 部署与版本
 
-二进制 `cloud-provider` 在 manager 镜像中，与控制面同一 release；按 ADR-0024 不新于 manager。基础清单在
+镜像 `ayatori-cloud-provider` 只含 `cloud-provider`，与控制面同一 release、同一 tag；按 ADR-0024 不新于 manager。基础清单在
 `config/cloud-provider/`，环境参数、镜像 digest、namespace、RoleBinding 与 ClusterSPIFFEID 由 homelab-infra 声明。
 
 ## 已知限制
