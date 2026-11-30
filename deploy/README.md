@@ -30,9 +30,10 @@ deploy/
    里该版本的那一节中补上部署注意事项与「agent：无变化」或 agent 的变更（ADR-0024）；之后 main 上有
    新提交时 PR 会被重新生成，补充要在合并前最后做。
 3. 合并 release PR 即创建 tag `vX.Y.Z` 与 GitHub Release。tag push 触发 Release 工作流：在 GitHub
-   托管 runner 上用 buildx 构建 manager 镜像，以同名 tag 推送 `ghcr.io/ddupan/ayatori-manager`，在
-   Release 上追加镜像 digest 与 lb-agent 附件；随后 homelab runner 按 digest 原样复制到内网
-   `zot.lab.ddupan.top/panxiao81/ayatori-manager`，两处 digest 相同，Dev/Prod 从 zot 拉取。
+   托管 runner 上用 buildx 构建 manager 与 cloud-provider 镜像，以同名 tag 推送
+   `ghcr.io/ddupan/ayatori-manager`、`ghcr.io/ddupan/ayatori-cloud-provider`，在 Release 上追加镜像
+   digest 与 lb-agent 附件；随后 homelab runner 按 digest 原样复制到内网 `zot.lab.ddupan.top/panxiao81/`
+   下的同名仓库，两处 digest 相同，Dev/Prod 与 workload 集群从 zot 拉取。
 4. 部署方把 policy 的 `homelab_ayatori.release` 改为该 tag、`image` 改为该镜像的 digest。Promotion
    即把 Prod 的 policy 改为 Dev 已验收的 release。
 
