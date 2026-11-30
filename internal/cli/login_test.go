@@ -26,28 +26,23 @@ import (
 	"github.com/go-jose/go-jose/v4"
 	"github.com/go-jose/go-jose/v4/jwt"
 	"golang.org/x/oauth2"
-	corev1 "k8s.io/api/core/v1"
-	rbacv1 "k8s.io/api/rbac/v1"
-	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/client-go/kubernetes"
 	clientauthv1 "k8s.io/client-go/pkg/apis/clientauthentication/v1"
 	"k8s.io/client-go/tools/clientcmd"
 	"sigs.k8s.io/controller-runtime/pkg/envtest"
 
 	"go.ddupan.top/ayatori/internal/ayatoriclient"
+	"go.ddupan.top/ayatori/internal/ayatoriclient/ayatoriclienttest"
 )
 
-const (
-	clientID      = "ayatori-test"
-	discoveryName = "ayatori-login"
-)
+const clientID = "ayatori-test"
 
 // 对真实 apiserver（envtest，以结构化认证配置接受测试 issuer 的 token）走一遍：config add 的
 // 发现与 CA 固定、device code 与浏览器登录、whoami、refresh token 轮换、logout。
 func TestLoginAgainstAPIServer(t *testing.T) {
-	issuer, spire := newIssuer(t), newIssuer(t)
+	issuer, spire := newIssuer(t), ayatoriclienttest.NewSPIRE(t, nodeID)
 	server, admin := startAPIServer(t, issuer, spire)
-	publishDiscovery(t, admin, issuer.URL, server.caPEM)
+	ayatoriclienttest.PublishDiscovery(t, admin, issuer.URL, clientID, server.caPEM)
 	ctx := context.WithValue(t.Context(), oauth2.HTTPClient, issuer.Client())
 
 	t.Run("a CA the user does not trust stops discovery", func(t *testing.T) {
@@ -217,80 +212,23 @@ type apiServer struct {
 	caPEM []byte
 }
 
-func startAPIServer(t *testing.T, issuer, spire *testIssuer) (apiServer, *kubernetes.Clientset) {
+func startAPIServer(t *testing.T, issuer *testIssuer, spire *ayatoriclienttest.SPIRE) (apiServer, *kubernetes.Clientset) {
 	t.Helper()
-	// 与 homelab_ayatori 写入的 authentication.yaml 相同的形状，issuer 换成测试 issuer，spire 代替 SPIRE
-	// 的 OIDC discovery（用户名即 SPIFFE ID）；/healthz 是 envtest 不带凭据的就绪检查。
-	config := fmt.Sprintf(`apiVersion: apiserver.config.k8s.io/v1
-kind: AuthenticationConfiguration
-jwt:
-- issuer:
+	// 人的 issuer 与 homelab_ayatori 的 Authelia 一项同样形状，spire 代替 SPIRE 的 OIDC discovery。
+	human := fmt.Sprintf(`- issuer:
     url: %q
     audiences: [%s]
     certificateAuthority: %q
   claimMappings:
     username: {claim: preferred_username, prefix: "oidc:"}
     groups: {claim: groups, prefix: "oidc:"}
-- issuer:
-    url: %q
-    audiences: [%s]
-    certificateAuthority: %q
-  claimMappings:
-    username: {claim: sub, prefix: ""}
-anonymous:
-  enabled: true
-  conditions:
-  - path: %s
-  - path: /healthz
-`, issuer.URL, clientID, issuer.caPEM, spire.URL, clientID, spire.caPEM, ayatoriclient.DiscoveryPath)
-	path := filepath.Join(t.TempDir(), "authentication.yaml")
-	if err := os.WriteFile(path, []byte(config), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	env := &envtest.Environment{}
-	env.ControlPlane.GetAPIServer().Configure().Set("authentication-config", path)
-	rest, err := env.Start()
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = env.Stop() })
+`, issuer.URL, clientID, issuer.caPEM)
+	rest := ayatoriclienttest.StartAPIServer(t, &envtest.Environment{}, human, spire.Authenticator(clientID))
 	clientset, err := kubernetes.NewForConfig(rest)
 	if err != nil {
 		t.Fatal(err)
 	}
 	return apiServer{url: strings.TrimRight(rest.Host, "/"), caPEM: rest.CAData}, clientset
-}
-
-// publishDiscovery 写入 homelab_ayatori bootstrap.yaml 中的同样对象。
-func publishDiscovery(t *testing.T, admin *kubernetes.Clientset, issuer string, ca []byte) {
-	t.Helper()
-	ctx := t.Context()
-	meta := metav1.ObjectMeta{Name: discoveryName, Namespace: "kube-public"}
-	// kube-public 由 apiserver 启动后创建，可能稍晚出现。
-	deadline := time.Now().Add(30 * time.Second)
-	for {
-		_, err := admin.CoreV1().ConfigMaps("kube-public").Create(ctx, &corev1.ConfigMap{ObjectMeta: meta,
-			Data: map[string]string{"issuer": issuer, "clientID": clientID, "ca.crt": string(ca)}}, metav1.CreateOptions{})
-		if err == nil {
-			break
-		}
-		if time.Now().After(deadline) {
-			t.Fatal(err)
-		}
-		time.Sleep(200 * time.Millisecond)
-	}
-	if _, err := admin.RbacV1().Roles("kube-public").Create(ctx, &rbacv1.Role{ObjectMeta: meta, Rules: []rbacv1.PolicyRule{{
-		APIGroups: []string{""}, Resources: []string{"configmaps"}, ResourceNames: []string{discoveryName}, Verbs: []string{"get"},
-	}}}, metav1.CreateOptions{}); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := admin.RbacV1().RoleBindings("kube-public").Create(ctx, &rbacv1.RoleBinding{ObjectMeta: meta,
-		RoleRef:  rbacv1.RoleRef{APIGroup: rbacv1.GroupName, Kind: "Role", Name: discoveryName},
-		Subjects: []rbacv1.Subject{{APIGroup: rbacv1.GroupName, Kind: "Group", Name: "system:unauthenticated"}},
-	}, metav1.CreateOptions{}); err != nil {
-		t.Fatal(err)
-	}
-	// 用户的 OIDC 组在 apiserver 里能 create SelfSubjectReview（system:basic-user 已允许），无需另外授权。
 }
 
 func spkiFingerprint(t *testing.T, caPEM []byte) string {

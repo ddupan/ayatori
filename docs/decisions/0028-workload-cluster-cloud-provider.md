@@ -1,6 +1,6 @@
 # ADR-0028：workload 集群的 cloud-provider 按 loadBalancerClass 接入 LoadBalancer
 
-- 状态：Proposed（Dev 端到端验证后改为 Accepted，见「待验证」）
+- 状态：Accepted（2026-11-30：集成测试覆盖待验证 1–4，Dev 部署已手动验证）
 - 日期：2026-11-25
 - 依据：维护者讨论（"给平台做一个 k8s 用 cloud provider，现在马上可以实现的是 LB 接口，compute 上线之后
   可以补全其他接口；需要考虑在外部集群访问控制集群"；选定按 `loadBalancerClass` 逐个 opt-in）。
@@ -98,9 +98,19 @@ subjects:
 已由 envtest 验证：创建、VIP 稍后分配、地址被拒绝时原因同步到 Service、节点增加、端口减少、controller 重启后认领、同名对象不接管、删除
 等待 LB finalizer、无 class 的 Service 不处理。
 
-在 Dev（sandbox 集群 → ayatori-dev）验证：
+已由集成测试 `TestServiceThroughAyatori`（`make test-cloud-provider-integration`）验证：在与 sandbox 同版本、
+servicelb 开启的两节点 k3s 上，cloud-provider 按 `cmd/cloud-provider` 的组装（发现 + Workload API）连接真实
+apiserver，由真实的 LoadBalancer controllers、LB agent、HAProxy + Data Plane API 与 PowerDNS 落地：
 
-1. k3s servicelb 不处理带 class 的 Service（两边不会同时写 ingress）。
-2. Pod 能经网络访问 `ayatori-dev` 的 apiserver，JWT-SVID 认证与 namespace RBAC 生效，越权写其他 namespace 被拒。
-3. Service 拿到 VIP 与 Hostname，从集群外经 VIP 访问；`Local` 时只有有 endpoint 的节点 UP。
-4. 删除 Service 后 VIP 与 DNS 记录被释放。
+1. k3s servicelb 不处理带 class 的 Service（对照：不带 class 的 Service 由它处理），两边不会同时写 ingress。
+2. JWT-SVID 认证（用户名即 SPIFFE ID）与随 release 的 ClusterRole + namespace RoleBinding 生效，越权写其他
+   namespace 被拒。
+3. Service 拿到 VIP 与 Hostname，经 VIP 访问到应用；`Local` 时 HAProxy 对 kube-proxy healthz 的检查只让有
+   endpoint 的节点 UP。
+4. 删除 Service 后 LoadBalancer、Backend、VIP 占用与 DNS 记录都被释放。
+
+测试中的替身：SPIRE 换成测试 issuer 与只实现 `FetchJWTSVID` 的 Workload API；BGP 对端在进程内；VIP 由测试代
+agent 绑到 lo（agent 的 lo 与宣告由 agent 包的集成测试验证）。
+
+只能在 Dev（sandbox 集群 → ayatori-dev）确认的是部署本身：Pod 经网络访问 apiserver、真实 SPIRE 按
+ClusterSPIFFEID 签发 SVID、VIP 经真实 BGP 从集群外可达。2026-11-27 已手工验证（#49）。

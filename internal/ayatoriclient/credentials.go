@@ -8,6 +8,7 @@ import (
 
 	"github.com/spiffe/go-spiffe/v2/svid/jwtsvid"
 	"github.com/spiffe/go-spiffe/v2/workloadapi"
+	"k8s.io/client-go/rest"
 )
 
 // ErrNoMachineIdentity：这台机器上没有可用的机器身份。
@@ -45,4 +46,18 @@ func spiffeSocket() string {
 		return "unix://" + defaultSPIFFESocket
 	}
 	return ""
+}
+
+// MachineConfig 是无人值守调用方的连接：只信任部署方给出的 CA（pinned，PEM）读取 server 的发现信息，
+// 以机器身份认证。
+func MachineConfig(ctx context.Context, server string, pinned []byte) (*rest.Config, error) {
+	trust, err := TrustCA(pinned)
+	if err != nil {
+		return nil, err
+	}
+	profile, err := Discover(ctx, server, trust)
+	if err != nil {
+		return nil, err
+	}
+	return RESTConfig(ctx, profile, func(ctx context.Context) (string, error) { return MachineToken(ctx, profile) })
 }
