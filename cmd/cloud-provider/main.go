@@ -9,18 +9,13 @@ import (
 	"flag"
 	"os"
 
-	corev1 "k8s.io/api/core/v1"
-	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/client-go/rest"
 	"k8s.io/client-go/tools/clientcmd"
 	ctrl "sigs.k8s.io/controller-runtime"
-	"sigs.k8s.io/controller-runtime/pkg/cache"
-	"sigs.k8s.io/controller-runtime/pkg/cluster"
 	"sigs.k8s.io/controller-runtime/pkg/healthz"
 	"sigs.k8s.io/controller-runtime/pkg/log/zap"
 	metricsserver "sigs.k8s.io/controller-runtime/pkg/metrics/server"
 
-	networkv1alpha1 "go.ddupan.top/ayatori/api/network/v1alpha1"
 	"go.ddupan.top/ayatori/internal/ayatoriclient"
 	"go.ddupan.top/ayatori/internal/cloudprovider"
 )
@@ -52,42 +47,17 @@ func main() {
 
 func run(kubeconfig, server, caFile, namespace, metrics, probe string, leaderElect bool) error {
 	ctx := ctrl.SetupSignalHandler()
-	ayatoriConfig, err := ayatoriRESTConfig(ctx, kubeconfig, server, caFile)
+	ayatori, err := ayatoriRESTConfig(ctx, kubeconfig, server, caFile)
 	if err != nil {
 		return err
 	}
-
-	scheme := runtime.NewScheme()
-	if err := corev1.AddToScheme(scheme); err != nil {
-		return err
-	}
-	if err := networkv1alpha1.AddToScheme(scheme); err != nil {
-		return err
-	}
-	manager, err := ctrl.NewManager(ctrl.GetConfigOrDie(), ctrl.Options{
-		Scheme:                 scheme,
+	manager, err := cloudprovider.NewManager(ctrl.GetConfigOrDie(), ayatori, namespace, ctrl.Options{
 		Metrics:                metricsserver.Options{BindAddress: metrics},
 		HealthProbeBindAddress: probe,
 		LeaderElection:         leaderElect,
 		LeaderElectionID:       "ayatori-cloud-provider",
 	})
 	if err != nil {
-		return err
-	}
-	ayatori, err := cluster.New(ayatoriConfig, func(o *cluster.Options) {
-		o.Scheme = scheme
-		o.Cache = cache.Options{DefaultNamespaces: map[string]cache.Config{namespace: {}}}
-	})
-	if err != nil {
-		return err
-	}
-	if err := manager.Add(ayatori); err != nil {
-		return err
-	}
-	reconciler := &cloudprovider.ServiceReconciler{
-		Client: manager.GetClient(), Ayatori: ayatori.GetClient(), Namespace: namespace,
-	}
-	if err := reconciler.SetupWithManager(manager, ayatori); err != nil {
 		return err
 	}
 	if err := manager.AddHealthzCheck("ping", healthz.Ping); err != nil {
@@ -106,15 +76,5 @@ func ayatoriRESTConfig(ctx context.Context, kubeconfig, server, caFile string) (
 	if err != nil {
 		return nil, err
 	}
-	trust, err := ayatoriclient.TrustCA(ca)
-	if err != nil {
-		return nil, err
-	}
-	profile, err := ayatoriclient.Discover(ctx, server, trust)
-	if err != nil {
-		return nil, err
-	}
-	return ayatoriclient.RESTConfig(ctx, profile, func(ctx context.Context) (string, error) {
-		return ayatoriclient.MachineToken(ctx, profile)
-	})
+	return ayatoriclient.MachineConfig(ctx, server, ca)
 }

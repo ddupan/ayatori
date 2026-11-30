@@ -16,7 +16,6 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
-	"sync"
 	"testing"
 	"time"
 
@@ -29,6 +28,7 @@ import (
 
 	"go.ddupan.top/ayatori/internal/loadbalancer/agent"
 	"go.ddupan.top/ayatori/internal/loadbalancer/domain/loadbalancer"
+	"go.ddupan.top/ayatori/internal/testenv"
 )
 
 const (
@@ -132,41 +132,6 @@ func command(path, line string) error {
 	return err
 }
 
-func freePort(t *testing.T) int {
-	t.Helper()
-	listener, err := net.Listen("tcp", loopback+":0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func() { _ = listener.Close() }()
-	return listener.Addr().(*net.TCPAddr).Port
-}
-
-// startRouter 在进程内运行作为对端的 GoBGP（模拟 VyOS：被动，接受全部路径，与 FRR 默认一样是
-// graceful restart helper）。
-func startRouter(t *testing.T, port int) *server.BgpServer {
-	t.Helper()
-	router := server.NewBgpServer()
-	go router.Serve()
-	t.Cleanup(router.Stop)
-	if err := router.StartBgp(t.Context(), &api.StartBgpRequest{Global: &api.Global{
-		Asn: 65002, RouterId: "10.60.0.1", ListenPort: int32(port), ListenAddresses: []string{loopback},
-	}}); err != nil {
-		t.Fatal(err)
-	}
-	if err := router.AddPeer(t.Context(), &api.AddPeerRequest{Peer: &api.Peer{
-		Conf: &api.PeerConf{NeighborAddress: loopback, PeerAsn: 65100}, Transport: &api.Transport{PassiveMode: true},
-		GracefulRestart: &api.GracefulRestart{Enabled: true, HelperOnly: true},
-		AfiSafis: []*api.AfiSafi{{
-			Config:            &api.AfiSafiConfig{Family: &api.Family{Afi: api.Family_AFI_IP, Safi: api.Family_SAFI_UNICAST}, Enabled: true},
-			MpGracefulRestart: &api.MpGracefulRestart{Config: &api.MpGracefulRestartConfig{Enabled: true}},
-		}},
-	}}); err != nil {
-		t.Fatal(err)
-	}
-	return router
-}
-
 // received 返回对端从会话收到的 /32，值为路径是否 stale（graceful restart 中保留的旧路径）。
 func received(t *testing.T, router *server.BgpServer) map[netip.Addr]bool {
 	t.Helper()
@@ -208,40 +173,6 @@ func receives(t *testing.T, router *server.BgpServer, want ...netip.Addr) func()
 		}
 		return true
 	}
-}
-
-// fakeVIPs 代替 lo（修改它需要 CAP_NET_ADMIN，由 TestLoopback 在容器中验证）。
-// refused 中的地址无法成为本机地址。
-type fakeVIPs struct {
-	mu      sync.Mutex
-	held    map[netip.Addr]bool
-	refused map[netip.Addr]bool
-}
-
-func newFakeVIPs() *fakeVIPs {
-	return &fakeVIPs{held: map[netip.Addr]bool{}, refused: map[netip.Addr]bool{}}
-}
-
-func (f *fakeVIPs) Sync(want []netip.Addr) error {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	f.held = map[netip.Addr]bool{}
-	for _, vip := range want {
-		f.held[vip] = !f.refused[vip]
-	}
-	return nil
-}
-
-func (f *fakeVIPs) Local(vip netip.Addr) bool {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	return f.held[vip]
-}
-
-func (f *fakeVIPs) refuse(vip netip.Addr, refused bool) {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	f.refused[vip] = refused
 }
 
 // startAgent 中 gracefulRestart 为零时不开启 graceful restart。
@@ -295,9 +226,9 @@ func reports(t *testing.T, a *agent.Agent, haproxyUp bool, want map[netip.Addr]l
 
 func TestAgentAnnouncesFromHAProxy(t *testing.T) {
 	stopHAProxy := startHAProxy(t)
-	port := freePort(t)
-	router := startRouter(t, port)
-	vips := newFakeVIPs()
+	port := testenv.FreePort(t)
+	router := testenv.StartRouter(t, port)
+	vips := testenv.NewFakeVIPs()
 	top := t
 	a, stopAgent := startAgent(t, port, vips, 0)
 
@@ -320,10 +251,10 @@ func TestAgentAnnouncesFromHAProxy(t *testing.T) {
 	})
 
 	t.Run("VIP 不是本机地址时不宣告", func(t *testing.T) {
-		vips.refuse(another, true)
+		vips.Refuse(another, true)
 		waitFor(t, "无法接收流量的 VIP 撤回", receives(t, router, vip))
 		waitFor(t, "status 报告不是本机地址", reports(t, a, true, map[netip.Addr]loadbalancer.Reason{vip: "", another: loadbalancer.NotLocal}))
-		vips.refuse(another, false)
+		vips.Refuse(another, false)
 		waitFor(t, "恢复后重新宣告", receives(t, router, vip, another))
 	})
 

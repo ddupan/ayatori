@@ -1,0 +1,67 @@
+name: Cloud Provider Integration
+
+on:
+  # cloud-provider 与它两侧的契约变化时，在真实 k3s 上走一遍 Service → Ayatori LoadBalancer → HAProxy 的链路。
+  pull_request:
+    paths:
+      - 'api/network/**'
+      - 'internal/cloudprovider/**'
+      - 'cmd/cloud-provider/**'
+      - 'internal/ayatoriclient/**'
+      - 'internal/loadbalancer/controller/**'
+      - 'internal/loadbalancer/agent/**'
+      - 'deploy/flux/loadbalancer/cloud-provider-rbac.yaml'
+      - 'internal/testenv/**'
+      - 'hack/integration-test.sh'
+      - '.github/workflows/cloud-provider-integration.yml'
+      - '.github/actions/setup-go/**'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# 同一 PR 推新提交时取消旧的运行。
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  # 都在 GitHub 托管 runner 上运行：自带 Docker，后端容器直接从 Docker Hub 拉取，不需要内网。
+  lint:
+    runs-on: ubuntu-26.04
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Go
+        uses: ./.github/actions/setup-go
+        with:
+          lint: 'true'
+
+      - name: Lint integration build
+        run: make lint-cloud-provider-integration
+
+  test:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 60  # 冷缓存全量编译较慢；缓存只在成功时保存
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Go
+        uses: ./.github/actions/setup-go
+
+      # 托管 runner 自带 Docker；这里只确认可用。
+      - name: Verify Docker availability
+        shell: bash
+        run: |
+          set -euo pipefail
+          docker version
+          docker info --format 'Server={{.ServerVersion}} StorageDriver={{.Driver}}'
+
+      - name: Test cloud-provider on k3s with real LoadBalancer backends
+        run: make test-cloud-provider-integration
