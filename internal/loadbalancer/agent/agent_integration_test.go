@@ -27,8 +27,8 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
 	"go.ddupan.top/ayatori/internal/loadbalancer/agent"
-	"go.ddupan.top/ayatori/internal/testenv"
 	"go.ddupan.top/ayatori/internal/loadbalancer/domain/loadbalancer"
+	"go.ddupan.top/ayatori/internal/testenv"
 )
 
 const (
