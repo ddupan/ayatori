@@ -400,8 +400,8 @@ func startConvergingAgent(t *testing.T, server string, cfg *rest.Config, dataPla
 	if err := os.WriteFile(password, []byte(dataPlanePassword+"\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	port := freePort(t)
-	startRouter(t, port)
+	port := testenv.FreePort(t)
+	testenv.StartRouter(t, port)
 	ctx, cancel := context.WithCancel(t.Context())
 	a, err := agent.New(ctx, agent.Config{
 		ASN: 65100, RouterID: routerID, VIPPool: vipPool, HAProxySocket: filepath.Join(dir, "absent.sock"),
@@ -410,7 +410,7 @@ func startConvergingAgent(t *testing.T, server string, cfg *rest.Config, dataPla
 		NodeName:  lbHost, Kubeconfig: kubeconfig,
 		DataPlane: &agent.DataPlane{URL: "http://127.0.0.1:" + strconv.Itoa(dataPlanePort), Username: dataPlaneUser, PasswordFile: password,
 			ConnectTimeout: metav1.Duration{Duration: 5 * time.Second}},
-	}, newFakeVIPs(), prometheus.NewRegistry(), slog.New(slog.DiscardHandler))
+	}, testenv.NewFakeVIPs(), prometheus.NewRegistry(), slog.New(slog.DiscardHandler))
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -3,7 +3,7 @@
 # 2 核 runner 上 go test 会边编译边跑：fixture 的启动、清理超时被并行编译吃掉，
 # 包级 10m 超时也算进了排队时间。拆开后，测试计时只含测试本身。
 #
-# INTEGRATION_SERVICES 列出的后端（"apiserver"、"postgres"、"openbao"、"haproxy"、"pdns"）在 go test 之外启动一次：编译期间
+# INTEGRATION_SERVICES 列出的后端（"apiserver"、"postgres"、"openbao"、"haproxy"、"pdns"、"k3s"）在 go test 之外启动一次：编译期间
 # 在后台拉起，就绪后测试从 AYATORI_IT_<SERVICE> 找到它们（apiserver 为 kubeconfig 路径，其余为
 # 容器 ID），并自行隔离或复位。测试串行运行，每个场景独占这些实例；脚本退出时全部清除。
 set -euo pipefail
@@ -12,7 +12,8 @@ set -euo pipefail
 out=$(mktemp -d)
 cleanup() {
 	for file in "$out"/*.id; do
-		if [[ -s $file ]]; then docker rm -f "$(<"$file")" >/dev/null 2>&1 || true; fi
+		# 一个服务可能有多个容器（k3s 的 server 与 agent），每行一个。
+		xargs -r docker rm -f <"$file" >/dev/null 2>&1 || true
 	done
 	if [[ -n ${apiserver-} ]]; then
 		kill "$apiserver" 2>/dev/null || true
@@ -39,9 +40,11 @@ start_openbao() {
 		server -dev -dev-root-token-id=AYATORI-TEST-ONLY-bao-token -dev-listen-address=0.0.0.0:8200
 }
 
-# 与部署的 dataplaneapi v3.4.3 一致；配置在 testdata/fixture，测试经其 reset.sh 复位。
+# 与部署的 dataplaneapi v3.4.3 一致；配置在 testdata/fixture，测试经其 reset.sh 复位。runtime API 的
+# socket 放在挂载的 $out/haproxy：路径短，宿主机上的 agent 能连接（unix socket 路径有长度上限）。
 start_haproxy() {
-	docker run -d --rm --user root --sysctl net.ipv4.ip_nonlocal_bind=1 \
+	mkdir -p "$out/haproxy"
+	docker run -d --rm --user root --sysctl net.ipv4.ip_nonlocal_bind=1 -v "$out/haproxy:/run/haproxy-it" \
 		-v "$PWD/internal/loadbalancer/adapter/haproxy/testdata/fixture:/fixture:ro" --entrypoint /fixture/start.sh \
 		-p 127.0.0.1::5555 -p 127.0.0.1::7000 -p 127.0.0.1::7001 \
 		haproxytech/haproxy-debian@sha256:6e919b0fe19314bd36a4f67f42743af5a6a01067dfd26f4502de0f88b2c445e4
@@ -51,6 +54,19 @@ start_haproxy() {
 start_pdns() {
 	docker run -d --rm -p 127.0.0.1::8081 -e PDNS_AUTH_API_KEY=AYATORI-TEST-ONLY \
 		powerdns/pdns-auth-50@sha256:4d6cc4fc42a28f2df7fb55f6f36d8323f96e0da66135ccdad057ca7349b223b4
+}
+
+# workload 集群：与 sandbox 同版本的两节点 k3s，servicelb 保持默认开启。输出 server 与 agent 的容器 ID，
+# 测试经 server 找到它们；token 只用于测试。
+start_k3s() {
+	local image=rancher/k3s@sha256:edad48e12bf81c3a09ac1c05c0c0ffaaa22145980b989d6fae84543a76b83657
+	local token=AYATORI-TEST-ONLY-k3s server ip
+	server=$(docker run -d --rm --privileged --tmpfs /run --tmpfs /var/run -e K3S_TOKEN=$token -p 127.0.0.1::6443 \
+		$image server --disable=traefik,metrics-server,local-storage --node-name=server)
+	echo "$server"
+	ip=$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' "$server")
+	docker run -d --rm --privileged --tmpfs /run --tmpfs /var/run -e K3S_TOKEN=$token -e K3S_URL="https://$ip:6443" \
+		$image agent --node-name=agent
 }
 
 read -ra services <<<"${INTEGRATION_SERVICES-}"
@@ -90,7 +106,7 @@ for service in "${services[@]}"; do
 		export AYATORI_IT_APISERVER=$out/kubeconfig
 		continue
 	fi
-	id=$(<"$out/$service.id")
+	id=$(head -1 "$out/$service.id")
 	# 冷缓存时镜像拉取也在这里等待；WAN 不稳，给足时间。没有健康检查的容器只等运行，
 	# 应答由测试自己等待。
 	until [[ $(docker inspect -f '{{if .State.Health}}{{.State.Health.Status}}{{else}}{{.State.Status}}{{end}}' "$id") =~ ^(healthy|running)$ ]]; do

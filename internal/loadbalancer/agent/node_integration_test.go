@@ -69,8 +69,8 @@ func TestAgentJoins(t *testing.T) {
 	}
 
 	dir := t.TempDir()
-	port := freePort(t)
-	startRouter(t, port)
+	port := testenv.FreePort(t)
+	testenv.StartRouter(t, port)
 	registry := prometheus.NewRegistry()
 	ctx, cancel := context.WithCancel(t.Context())
 	// 部署方尚未 join、HAProxy 也未启动：agent 照常启动并宣告，加入控制面留到 join 之后。
@@ -79,7 +79,7 @@ func TestAgentJoins(t *testing.T) {
 		Neighbors: []agent.Neighbor{{Address: loopback, ASN: 65002, Port: uint32(port)}},
 		Interval:  metav1.Duration{Duration: 200 * time.Millisecond},
 		NodeName:  lbHost, CredentialsDir: dir,
-	}, newFakeVIPs(), registry, slog.New(slog.DiscardHandler))
+	}, testenv.NewFakeVIPs(), registry, slog.New(slog.DiscardHandler))
 	if err != nil {
 		t.Fatal(err)
 	}

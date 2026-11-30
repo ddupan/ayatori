@@ -14,17 +14,19 @@ import (
 	api "github.com/osrg/gobgp/v4/api"
 	"github.com/osrg/gobgp/v4/pkg/apiutil"
 	"github.com/osrg/gobgp/v4/pkg/server"
+
+	"go.ddupan.top/ayatori/internal/testenv"
 )
 
 // TestAgentGracefulRestart 验证 ADR-0025：路由器只在会话未经 NOTIFICATION 断开时保留本机路径。
 // 会话经代理建立；先切断代理再停 agent 即模拟 SIGKILL：Stop 发出的 NOTIFICATION 到不了路由器。
 func TestAgentGracefulRestart(t *testing.T) {
 	startHAProxy(t)
-	routerPort := freePort(t)
-	router := startRouter(t, routerPort)
+	routerPort := testenv.FreePort(t)
+	router := testenv.StartRouter(t, routerPort)
 	proxy := startAPIProxy(t, fmt.Sprintf("tcp://%s:%d", loopback, routerPort))
 	port := int(netip.MustParseAddrPort(proxy.addr).Port())
-	vips := newFakeVIPs()
+	vips := testenv.NewFakeVIPs()
 	top := t
 	_, stopAgent := startAgent(t, port, vips, time.Minute)
 	waitFor(t, "宣告", fresh(t, router, vip, another))

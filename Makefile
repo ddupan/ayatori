@@ -93,6 +93,15 @@ test-lb-agent-netlink: ## 在一次性容器的网络 namespace 中以 CAP_NET_A
 		-v "$(LOCALBIN)/lb-agent.test:/lb-agent.test:ro" --entrypoint /lb-agent.test \
 		$(LB_AGENT_NETLINK_IMAGE) -test.run '^TestLoopback$$' -test.v
 
+.PHONY: test-cloud-provider-integration
+test-cloud-provider-integration: setup-envtest ## 在两节点 k3s 上，以真实 Ayatori LoadBalancer 控制面、agent、HAProxy 与 PowerDNS 验证 cloud-provider（ADR-0028）。
+	KUBEBUILDER_ASSETS="$(ENVTEST_ASSETS)" \
+		INTEGRATION_SERVICES="haproxy pdns k3s" hack/integration-test.sh ./internal/cloudprovider/...
+
+.PHONY: lint-cloud-provider-integration
+lint-cloud-provider-integration: golangci-lint ## 检查集成测试构建标签下的 cloud-provider 代码。
+	"$(GOLANGCI_LINT)" run --build-tags=integration ./internal/cloudprovider/... ./internal/testenv/...
+
 .PHONY: lint-loadbalancer-integration
 lint-loadbalancer-integration: golangci-lint ## 检查集成测试构建标签下的 LoadBalancer 代码。
 	"$(GOLANGCI_LINT)" run --build-tags=integration ./internal/loadbalancer/... ./internal/testenv/...
