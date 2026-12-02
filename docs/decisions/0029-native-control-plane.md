@@ -1,0 +1,205 @@
+# ADR-0029：控制面改为原生 API（Go + PostgreSQL）
+
+- 状态：Proposed（以下文「验证：LB PoC」的结果定案）
+- 日期：2026-12-02
+- 依据：维护者讨论（"如果要做 iam，iam 要和几乎所有模块正交""开发 compute 确实让我们发现了 k8s api
+  server 本身的限制""假如真的重构成 native api，这将会是最后的重构窗口""最重要的是他能真正收敛 AAA，目的是
+  不再让 policy 分散在 infra repo 各处""跨对象事务可能会变得越来越重要"）。
+- 定案后取代：[ADR-0001](0001-kubernetes-api-machinery.md)。部分取代：[ADR-0013](0013-api-only-control-plane-on-lxc.md)
+  （k0s API-only 控制面、Flux 与 ESO）、[ADR-0016](0016-instance-node-services.md)（聚合子资源）、
+  [ADR-0021](0021-client-certificates-via-csr.md)（CSR 客户端证书）、[ADR-0027](0027-ayatori-cli.md)
+  中 kubeconfig 与 `kube-public/ayatori-login` 发现的部分。
+- 需复审：[ADR-0011](0011-bucket-managed-by-ci-terraform.md)（其理由之一是授权需要单独建模，见「结果」）。
+- 保持：[ADR-0006](0006-demand-driven-resource-scope.md) 的需求驱动原则。
+
+## 问题
+
+### IAM 要收敛 AAA
+
+homelab 的认证已经由 iam-login（OIDC）与 SPIFFE 收敛，授权与审计没有：策略散落在 homelab-infra 各处，
+各自用后端的原生格式手写。以 zot 为例（`homelab-infra/apps/zot/values.yaml`，2026-12-02）：6 个仓库的授权以
+JSON 字符串嵌在 Helm values 中，每个仓库都是同一个模板——CI 发布身份读写、维护者读写删、其余只读。这是
+"角色绑定到资源"被逐仓库展开手抄。OpenBao policy、SeaweedFS IAM、各集群 RBAC 同理。
+
+收敛后 Ayatori 成为策略的唯一来源：项目、主体、成员关系、角色绑定、资源归属都由它记录，再投射到各后端；
+Ayatori 自己的 API 也按同一模型授权。授权因此与所有模块正交，Ayatori 成为带关系不变量的记录系统。
+
+### kube-apiserver 的已验证限制
+
+| 限制 | 出现位置 | 现状 |
+|---|---|---|
+| CRD 不支持自定义子资源 | 控制台、电源、换盘（ADR-0016） | 另写聚合 API server `ayatori-api`，APIService + 手写 EndpointSlice |
+| 读权限无法按对象限制 | 计算 Agent 能读到所有实例配置（ADR-0015） | 配置中不得放密钥 |
+| list/watch 不能按授权过滤结果 | 用户只应看到自己项目的对象 | 上游 KEP-4601（v1.34 GA）只能"不带 selector 就拒绝"；KEP-5681（v1.38 alpha）只覆盖写请求，把"列出我能看到的"留给未来的 KEP |
+| 没有多对象事务与引用完整性 | VIP 分配、删除顺序（先删记录后释放地址）、项目删除、资源移交 | 以对象名唯一性当锁（IPAddress），finalizer 与 controller 最终一致地补齐 |
+| 按身份限制写入需要准入策略 | LB/compute Agent 只写自己的对象 | 每个角色一份 ValidatingAdmissionPolicy |
+
+IAM 落地后，后三项从边缘情况变成核心路径。
+
+### 重构窗口
+
+领域聚合与 adapter 不依赖 Kubernetes（Reconciler 即 Kubernetes adapter），controller 侧的迁移成本随时间
+近似线性增长。随时间变硬的是线协议与它的客户端：LB/compute Agent 的 informer 与 server-side apply、
+cloud-provider、CLI、homelab-infra 中的 Flux 清单。compute 尚未进入 Prod，是迁移成本最低的时刻。
+
+## 备选
+
+**A. 留在 kube-apiserver，扩展授权与选择性聚合。** 以 webhook authorizer 接入外部策略引擎，KEP-4601 的
+selector 授权约束 Agent 只能 list/watch 自己的对象，需要时按资源写聚合 API server。能部分解决可见性：按名字
+get 他人对象仍拦不住，list 结果仍不能过滤。不能解决事务与引用完整性。否决。
+
+**B. kcp。** 2026-12-02 调研：CNCF Sandbox，API 全部 `v1alpha1`/`v1alpha2`，v0.34 仍有破坏性变更，依赖
+kubernetes fork；存储只有 etcd，生产部署需要宿主 Kubernetes、etcd-druid、cert-manager、kcp-operator 与
+front-proxy；没有多对象事务；list/watch 不按对象过滤，只能自写高权限 virtual workspace 按 label 注入
+selector；子资源仍只有 status 与 scale；自带的 workspace/RBAC/MaximalPermissionPolicy 会与 Ayatori 的
+项目模型形成两套授权模型。它解决的是大规模多租户共享 API，不是 Ayatori 的问题。否决。
+
+**C. 上游 generic control plane（KEP-4080）。** KEP 仍为 provisional，没有独立 staging 库，样例只在
+`k8s.io/kubernetes/pkg/controlplane/apiserver/samples`，使用需直接依赖 k/k。存储只有 etcd3（或经 kine
+接 SQL，仍无事务语义）。否决。
+
+**D. 原生 API，Java Spring Boot。** 动机是控制面看起来像典型的企业应用。逐项对照后 Spring 的红利很小：
+授权引擎、watch、审计、收敛在两种语言中都要自己写；Go 多写的只是一层薄胶水（事务辅助函数、中间件链、
+错误映射）。代价是领域聚合与 adapter 要用 Java 重写，Agent、CLI、cloud-provider、Terraform provider
+仍是 Go，形成双语言。否决。
+
+**E. 原生 API，Go + PostgreSQL。** 采纳，见下文。
+
+## 决策
+
+### 范围
+
+- 需求驱动不变（ADR-0006）：只为真实、重复的管理缺口新增资源，不按云产品清单补齐。
+- 镜像仓库（Repository）及其授权成为资源，起因是 zot 的策略。Ayatori 不运行 registry；zot 的部署、存储、
+  扩展与 UI 仍归 homelab-infra。
+- 投射式执行：OpenBao、PVE、SeaweedFS、其他集群不会在请求时回调 Ayatori，策略由 Ayatori 编译为后端原生
+  格式并持续收敛。Ayatori 不可用时后端保留最后一次下发的策略。能在请求时委托判定的后端（如 registry 的
+  token 协议）优先让 Ayatori 判定，待验证。
+
+### 存储
+
+- PostgreSQL，关系模型。不变量用约束、外键与事务表达：VIP 唯一是唯一约束，与 LoadBalancer 创建在同一事务；
+  删除顺序是显式的删除状态机，不再拼 finalizer。
+- spec/status 分离、generation/observedGeneration、乐观并发（版本列）沿用 Kubernetes 的约定，作为列实现。
+- **控制面自己的 PostgreSQL 不由 Ayatori 管理**（Database 模块管理的实例不能承载控制面自身）。它的 HA、
+  备份、恢复与 break-glass 访问在 Chef 层解决，取代 kubectl 作为 break-glass 路径。
+
+### 进程模型
+
+- **主进程**：API、认证、授权、审计、事务、领域聚合、workqueue、变更 broker。所有"下一步做什么、status 写
+  什么"在主进程的事务中决定并提交。
+- **reconciler 子进程**：按后端划分（haproxy、powerdns、bao、zot……），不按资源划分。只做 I/O：接收期望
+  配置返回观察到的事实，接收动作返回结果；无状态，可随时重启。这是"adapter 返回事实、聚合决定下一步"的
+  分层落成进程边界。
+- 同一二进制以子命令区分角色，由主进程 spawn + exec（Go 运行时多线程，不做无 exec 的 fork）。通信复用
+  hashicorp/go-plugin（Unix socket 上的 gRPC，自带握手、健康检查与协议版本协商），不自写协议。
+- 子进程以 `PR_SET_PDEATHSIG` 随主进程退出；重启与退避由主进程监管，不交给 systemd 拆成独立服务。
+- 每个子进程只持有自己后端的凭据，由主进程经 socket 交付（privsep）。每次调用有超时；超时则杀掉重启，
+  该次调用按"后端结果不确定"处理，由下一轮 observe 收敛。
+
+### 收敛
+
+- level-triggered，沿用 Kubernetes controller 的模式。workqueue 只在内存中，按 key 去重、限速、退避；
+  复用 `k8s.io/client-go/util/workqueue`（不依赖 apiserver）。
+- 启动时全量 list 入队，并周期性 resync。队列丢失不丢任何事实。
+- 不使用 PostgreSQL 做任务队列，也没有任务表。长时间操作（迁移、导入、ManualTask）建模为 status 中的状态机。
+- 如果将来需要消息系统，把真正的消息系统纳入设计，不在数据库上模拟。
+
+### 变更 broker 与 watch
+
+主进程内的 broker 是变更的唯一分发点，Agent 与客户端的 watch、主进程的 workqueue 都从它订阅：
+
+```
+Subscribe(kind, fromRevision) → 有序事件流 | ErrRevisionTooOld（客户端重新 list）
+```
+
+先例是 kube-apiserver 的 watch cache（每种资源一条存储 watch，内存环形缓冲，超出范围返回 410）。契约：
+
+1. **revision 对客户端是不透明令牌**，只能原样回传，不能比较或运算。
+2. **只承诺单对象有序，以及 list 与 watch 衔接不漏事件**，不承诺全局全序，为按 key 分区留余地。
+
+事件来源 v1：单行计数器在写事务内自增分配 revision，写事务在提交前按该行串行化，分配顺序即提交顺序
+（sequence 的分配顺序与提交顺序可能相反，会让 watcher 漏事件）。`LISTEN/NOTIFY` 只用来唤醒，正确性
+不依赖它。写入量增长后的升级路径，只换来源、不改契约：
+
+| 规模 | 来源 | 代价 |
+|---|---|---|
+| homelab | 单行计数器 | 写吞吐受限于该行 |
+| 中等 | 可见性水位线：行记录 `xid8`，只投递低于 `pg_snapshot_xmin(pg_current_snapshot())` 的部分 | 长事务拖住水位线 |
+| 较大 | 逻辑解码（pgoutput），revision 为提交 LSN | 复制槽 WAL 保留与主备切换 |
+| 进程外消费方 | CDC 写入外部日志（NATS JetStream、Kafka），按 key 分区 | 多一套基础设施 |
+
+### API 与客户端
+
+- 契约先行（OpenAPI），服务端与 Go 客户端由生成器产出。CLI、Agent、cloud-provider、Terraform provider
+  使用生成的客户端。
+- 控制台、电源、换盘等运行时操作直接由主进程提供（含 Upgrade 流），取消聚合 API server。
+- GitOps 改走 Terraform provider（先例：terraform-provider-homelab、iam-login 的 provider）。期望状态仍在
+  git 中声明，漂移在 plan 时可见；后端到 Ayatori 状态的持续收敛仍由 reconciler 负责。Flux 与 ESO 随
+  kube-apiserver 退役。
+
+### 认证、授权与审计
+
+- 认证：人经 iam-login OIDC；workload、Agent、节点与自动化经 SPIFFE。Agent 身份由 SPIFFE 取代 CSR 客户端
+  证书，具体用 X.509-SVID mTLS 还是 JWT-SVID 在 PoC 中确定。
+- 授权：接入现成策略引擎，候选 OpenFGA（Zanzibar 模型，原生支持"X 能看到哪些对象"）与 cedar-go，由 PoC
+  选定。主体包括 OIDC 用户、组与 SPIFFE ID；角色可以绑定到单个对象或项目；list 与 watch 按可见性过滤。
+- 审计：每次写入与其审计记录在同一事务中提交。
+
+## 验证：LB PoC
+
+LoadBalancer 是第一个完整的资源，覆盖了事务（VIP 分配、删除顺序）、引用（`backendRef`）、按身份写入
+（Agent 只写自己的 Host）、外部主体（cloud-provider 的 SPIFFE 身份）、watch 与恢复、外部后端收敛。
+
+LB 测不到按对象过滤 Agent 的读权限（首版每个 LB 落地到全部 Host），改由用户与 cloud-provider 的项目可见性
+测试 list 过滤；Agent 按节点过滤留给 compute 迁移时验证。
+
+**native 纵向切片**：Go 主进程（API、PostgreSQL、授权、审计、workqueue、broker、LB 聚合），haproxy 与
+powerdns 两个 reconciler 子进程，现有 lb-agent 只换 API 客户端（先在 agent 中抽出"读期望配置、写观察
+状态"的端口；现在它直接依赖 controller-runtime 的 cache、`client.Reader` 与 status apply），以及用
+Terraform provider 声明一个 LB。
+
+**A 侧对照**：在 envtest 上验证 webhook authorizer + selector 授权能做到什么程度，不做全量移植。
+
+**判定标准**：
+
+1. 事务：并发创建指定相同 VIP 的 LB 只有一个成功；删除顺序在事务与状态机中表达，无 finalizer。
+2. 可见性：越权对象在 list 与 watch 中均不可见；权限撤销后 watch 的行为先定义再验证。
+3. broker 契约（以后换事件来源时作为 contract test 复用）：断线续传、revision 过期后重新 list、并发写入下
+   不漏不乱。
+4. 恢复：现有 `internal/loadbalancer/**/*_integration_test.go` 覆盖的 Agent 重启、后端结果不确定等场景在
+   新 API 上通过；另加主进程 reconcile 中途重启，子进程卡住、崩溃、执行中被杀。
+5. 代价：按类别统计代码量——胶水层、Kubernetes machinery 的替代、领域与 adapter（应基本为零）；lb-agent
+   改动单独统计。参照现状：LB controller 约 820 行（不含测试）、bootstrap 约 100 行、VAP 44 行。
+
+任一事务或可见性标准不成立，本 ADR 不定案，回到备选 A 重新评估。
+
+## 迁移
+
+1. 骨架：PostgreSQL schema 与迁移、认证、授权引擎、审计、broker、子进程框架。
+2. compute 作为第一个生产资源（未进 Prod，无存量数据）；Agent 保留 libvirt 逻辑，只换客户端。
+3. IAM 的项目与策略模型，第一个投射目标是 zot。
+4. LB 与 Database 迁移（从 CRD 导入存量数据），cloud-provider 换客户端。
+5. 退役 k0s、Flux、ESO 与 `ayatori-api`。
+
+在定案前，compute 不再新增 Kubernetes 耦合（新的 VAP、聚合子资源、Flux 清单），已有部分保持原样。
+
+## 结果
+
+- 获得事务、引用完整性、按授权过滤的查询，以及单一的策略模型；Ayatori 成为 homelab 授权与审计的记录系统。
+- 自行承担 watch 语义、乐观并发、审计、认证集成、API 版本与兼容、存储迁移，以及控制面 PostgreSQL 的 HA
+  与备份。这正是 ADR-0001 想避免的成本，本 ADR 以上述已验证限制为接受它的理由。
+- 失去 kubectl、Flux、ESO、envtest 与 controller-runtime 生态；测试改为在真实 PostgreSQL 与子进程边界上
+  进行（testcontainers 或本地实例）。
+- IAM 集中后，ADR-0011 中"为支持授权需拆分 Bucket 与访问授权"的理由不再成立，需复审；本 ADR 不据此
+  决定 Bucket 回到 Ayatori。
+- 定案时同步修订 AGENTS.md 中关于 kube-apiserver、generic-apiserver 与聚合 API Server 的约束，以及
+  `docs/architecture/overview.md`、`docs/roadmap.md`。
+
+## 待定
+
+- 授权引擎选型（OpenFGA 或 cedar-go）。
+- Agent 的 SPIFFE 认证方式（X.509-SVID mTLS 或 JWT-SVID）。
+- registry 授权是投射到 zot `accessControl`，还是由 Ayatori 经 token 协议在请求时判定（取决于 zot 在
+  `bearer.cert` 下是否只依据 token 的 access claims 授权）。
+- 控制面 PostgreSQL 的部署形态与 HA。
