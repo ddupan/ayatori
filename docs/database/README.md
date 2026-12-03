@@ -81,8 +81,9 @@ superuser 属性、服务器可写状态、版本和扩展列表，作为原始�
 - role：当前角色具有 CREATEROLE，可创建普通登录角色；
 - database：当前角色具有 CREATEDB，且会话非只读、服务器不在 recovery；
 - grant：使用自己新建角色的管理权限，显式建立 SET membership，再以 owner 管理数据库 ACL；
-- extension：新建数据库 owner 可安装 trusted 扩展；可用列表不是安装授权，非 trusted 或
-  其他前提不满足的扩展仍可能失败，必须逐请求执行和回读。导入不继承此动态供应授权。
+- extension：新建数据库 owner 可安装 trusted 扩展；非 trusted 扩展只有实例另行放行（如
+  pgextwlist 白名单）时才能安装。可用列表不是安装授权，其他前提不满足的扩展仍可能失败，必须
+  逐请求执行和回读。导入不继承此动态供应授权。
 
 参考 PostgreSQL 官方 [CREATE ROLE](https://www.postgresql.org/docs/18/sql-createrole.html)、
 [CREATE DATABASE](https://www.postgresql.org/docs/18/sql-createdatabase.html) 与
@@ -186,8 +187,10 @@ PostgreSQL adapter 只返回 catalog 事实；下一步由 Database 聚合按“
 4. owner 不是该角色或管理账号缺少 CONNECT：授予管理账号对角色的 SET 权限、移交 owner，
    再以新 owner 身份授予管理账号 CONNECT（移交会把原 owner 的 ACL 条目一并转给新 owner）。
 5. Tenant `spec.extensions` 中服务器可用但本库未安装的扩展：管理账号连接目标库，以 owner
-   身份 `CREATE EXTENSION`，扩展对象归应用角色。服务器不提供的扩展或非 trusted 扩展被拒绝时
-   报 Unavailable 并写明原因；扩展只追加（CRD 拒绝删减），不卸载已安装的扩展。
+   身份 `CREATE EXTENSION`。trusted 扩展的对象归应用角色；实例放行的非 trusted 扩展由实例以
+   superuser 身份创建，对象归 superuser。服务器不提供的扩展报 Unavailable 并列出名称；实例以
+   权限不足拒绝的扩展同样报 Unavailable，列出被拒的扩展，其余扩展照常安装，实例放行后下一轮
+   自动重试。扩展只追加（CRD 拒绝删减），不卸载已安装的扩展。
 6. 以上均满足后，用已确认的应用凭据实际登录目标库；成功即 Available，失败为 Unavailable。
 
 OID 只保存在 CR，表示本次成功创建的回读身份，不是 registry 或认领机制。未知同名对象、
