@@ -1,0 +1,170 @@
+// Package resource 是控制面资源的记录系统（ADR-0029）：项目、Backend 与 LoadBalancer 的持久化与
+// 不变量。每个写操作是一个事务，写入与它的变更记录一起提交；变更的 Object 是写入后的资源（删除时为
+// 删除前的最后状态），按 JSON 编码。
+package resource
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"strings"
+	"time"
+	"uuid"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
+
+	"go.ddupan.top/ayatori/internal/controlplane/store"
+	"go.ddupan.top/ayatori/internal/loadbalancer/domain/address"
+)
+
+// 变更记录中的 Kind。
+const (
+	KindProject      = "Project"
+	KindBackend      = "Backend"
+	KindLoadBalancer = "LoadBalancer"
+)
+
+var (
+	ErrNotFound      = errors.New("not found")
+	ErrAlreadyExists = errors.New("already exists")
+	// ErrPreconditionFailed 表示 If-Match 的 revision 与对象当前的不一致。
+	ErrPreconditionFailed = errors.New("revision does not match")
+	ErrProjectNotEmpty    = errors.New("project still has resources")
+	ErrDeleting           = errors.New("object is being deleted")
+	ErrAddressInUse       = errors.New("address is in use")
+	ErrPoolExhausted      = errors.New("address pool is exhausted")
+)
+
+// InvalidError 是 spec 违反了跨字段规则；单字段的格式与范围由 API 边界校验。
+type InvalidError struct {
+	Problems []string
+}
+
+func (e *InvalidError) Error() string { return strings.Join(e.Problems, "; ") }
+
+type problems []string
+
+func (p *problems) addf(format string, args ...any) { *p = append(*p, fmt.Sprintf(format, args...)) }
+
+func (p problems) err() error {
+	if len(p) == 0 {
+		return nil
+	}
+	return &InvalidError{Problems: p}
+}
+
+type Meta struct {
+	// Project 对项目本身为空。
+	Project    string         `json:"project,omitempty"`
+	Name       string         `json:"name"`
+	UID        uuid.UUID      `json:"uid"`
+	Revision   store.Revision `json:"revision"`
+	Generation int64          `json:"generation,omitempty"`
+	CreatedAt  time.Time      `json:"createdAt"`
+	// DeletionRequestedAt 非空表示对象在删除流程中。
+	DeletionRequestedAt *time.Time `json:"deletionRequestedAt,omitempty"`
+}
+
+func (m Meta) key() string { return m.Project + "/" + m.Name }
+
+// Store 执行资源的读写。Pool 是 LoadBalancer 的 VIP 地址池。
+type Store struct {
+	db   *store.DB
+	pool address.Pool
+}
+
+func New(db *store.DB, pool address.Pool) *Store {
+	return &Store{db: db, pool: pool}
+}
+
+// Revision 是当前已提交的 revision。
+func (s *Store) Revision(ctx context.Context) (store.Revision, error) {
+	var revision store.Revision
+	err := s.db.Read(ctx, func(_ pgx.Tx, current store.Revision) error {
+		revision = current
+		return nil
+	})
+	return revision, err
+}
+
+func record(tx *store.Tx, kind string, typ store.EventType, key string, object any) error {
+	data, err := json.Marshal(object)
+	if err != nil {
+		return err
+	}
+	tx.Record(store.Change{Kind: kind, Key: key, Type: typ, Object: data})
+	return nil
+}
+
+// checkRevision 校验 If-Match；ifMatch 为 nil 表示无条件。
+func checkRevision(ifMatch *store.Revision, current store.Revision) error {
+	if ifMatch != nil && *ifMatch != current {
+		return ErrPreconditionFailed
+	}
+	return nil
+}
+
+// list 在一个快照中读出全部行，并给出该快照的 revision：从它开始 watch 不会漏掉之后的变更。
+func list[T any](ctx context.Context, db *store.DB, scan func(pgx.CollectableRow) (T, error),
+	query string, args ...any) ([]T, store.Revision, error) {
+	var items []T
+	var revision store.Revision
+	err := db.Read(ctx, func(tx pgx.Tx, current store.Revision) error {
+		rows, err := tx.Query(ctx, query, args...)
+		if err != nil {
+			return err
+		}
+		items, err = pgx.CollectRows(rows, scan)
+		revision = current
+		return err
+	})
+	return items, revision, err
+}
+
+func get[T any](ctx context.Context, db *store.DB, scan func(pgx.CollectableRow) (T, error), what string,
+	query string, args ...any) (T, error) {
+	var item T
+	err := db.Read(ctx, func(tx pgx.Tx, _ store.Revision) error {
+		rows, err := tx.Query(ctx, query, args...)
+		if err != nil {
+			return err
+		}
+		item, err = pgx.CollectExactlyOneRow(rows, scan)
+		return err
+	})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return item, fmt.Errorf("%s: %w", what, ErrNotFound)
+	}
+	return item, err
+}
+
+// lock 在写事务中锁定一行并扫描，不存在时返回 ErrNotFound。
+func lock[T any](ctx context.Context, tx *store.Tx, scan func(pgx.CollectableRow) (T, error), what string,
+	query string, args ...any) (T, error) {
+	rows, err := tx.Query(ctx, query+" FOR UPDATE", args...)
+	if err != nil {
+		var zero T
+		return zero, err
+	}
+	item, err := pgx.CollectExactlyOneRow(rows, scan)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return item, fmt.Errorf("%s: %w", what, ErrNotFound)
+	}
+	return item, err
+}
+
+// constraint 返回违反的约束名；不是约束违反时为空。
+func constraint(err error, code string) string {
+	var pgErr *pgconn.PgError
+	if errors.As(err, &pgErr) && pgErr.Code == code {
+		return pgErr.ConstraintName
+	}
+	return ""
+}
+
+const (
+	uniqueViolation     = "23505"
+	foreignKeyViolation = "23503"
+)

@@ -44,7 +44,7 @@ jobs:
 
       - name: Regenerate
         # 与 Verify 检查的生成物一致（make test 含 manifests generate fmt）。
-        run: make manifests generate generate-dataplaneapi fmt
+        run: make manifests generate generate-dataplaneapi generate-controlplane-api fmt
 
       - name: Commit and push
         env:

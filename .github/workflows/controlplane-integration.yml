@@ -1,9 +1,10 @@
 name: Control Plane Integration
 
 on:
-  # 只在原生控制面（ADR-0029）相关代码或本工作流变化时，以真实 PostgreSQL 验证存储与变更 broker。
+  # 只在原生控制面（ADR-0029）相关代码或本工作流变化时，以真实 PostgreSQL 验证存储、变更 broker 与 API。
   pull_request:
     paths:
+      - 'api/controlplane/**'
       - 'internal/controlplane/**'
       - 'internal/testenv/**'
       - 'hack/integration-test.sh'

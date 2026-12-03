@@ -132,7 +132,9 @@ Subscribe(kind, fromRevision) → 有序事件流 | ErrRevisionTooOld（客户�
 ### API 与客户端
 
 - 契约先行（OpenAPI），服务端与 Go 客户端由生成器产出。CLI、Agent、cloud-provider、Terraform provider
-  使用生成的客户端。
+  使用生成的客户端。生成器用 ogen：校验按契约生成代码；watch 用 SSE，事件 id 即 revision，生成的客户端
+  断线后自带 Last-Event-ID 续传。oapi-codegen 的服务端校验依赖运行时解释契约的中间件，SSE 只给出原始
+  字节流，两端都要自己补；它继续只用于第三方 Data Plane API 的客户端。
 - 控制台、电源、换盘等运行时操作直接由主进程提供（含 Upgrade 流），取消聚合 API server。
 - GitOps 改走 Terraform provider（先例：terraform-provider-homelab、iam-login 的 provider）。期望状态仍在
   git 中声明，漂移在 plan 时可见；后端到 Ayatori 状态的持续收敛仍由 reconciler 负责。Flux 与 ESO 随
