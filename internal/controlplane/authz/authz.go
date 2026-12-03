@@ -20,6 +20,7 @@ import (
 	"github.com/openfga/openfga/assets"
 	"github.com/openfga/openfga/pkg/logger"
 	"github.com/openfga/openfga/pkg/server"
+	serverconfig "github.com/openfga/openfga/pkg/server/config"
 	"github.com/openfga/openfga/pkg/storage/postgres"
 	"github.com/openfga/openfga/pkg/storage/sqlcommon"
 	"github.com/pressly/goose/v3"
@@ -64,30 +65,20 @@ func Workload(id string) (Principal, error) {
 	return Principal{Subject: "workload:" + parsed.TrustDomain().Name() + parsed.Path()}, nil
 }
 
-type Options struct {
-	// ListObjectsMaxResults 与 ListUsersMaxResults 为 0 时取 100000。OpenFGA 在达到上限或 ListDeadline
-	// 时返回截断的结果而不报错；Engine 把这两种情况都报告为 ErrIncomplete。
-	ListObjectsMaxResults uint32
-	ListUsersMaxResults   uint32
-	// ListDeadline 为 0 时取 3s。
-	ListDeadline time.Duration
-	// MaxOpenConns 为 0 时使用 pgxpool 默认值 max(4, NumCPU)。
-	MaxOpenConns int
-}
-
 type Engine struct {
-	server  *server.Server
-	close   func()
-	store   string
-	model   string
-	options Options
+	server *server.Server
+	close  func()
+	store  string
+	model  string
 }
 
-// ErrIncomplete 表示列表结果可能被截断：调用方必须按失败处理，不能当作完整结果。
+// ErrIncomplete 表示列表结果可能被截断：调用方必须按失败处理，不能当作完整结果。OpenFGA 在达到结果上限
+// （默认 1000）或截止时间（默认 3s）时静默返回截断的结果。API 只在项目内列出对象，有项目级权限的调用方
+// 不经过 ListObjects，因此只有凭对象级绑定看到上千个对象的主体会遇到它。
 var ErrIncomplete = errors.New("authz: list result may be truncated")
 
 // Open 在 dsn 指向的数据库中准备 openfga schema、执行 OpenFGA 的迁移、确保 store 存在并写入当前模型。
-func Open(ctx context.Context, dsn string, options Options) (*Engine, error) {
+func Open(ctx context.Context, dsn string) (*Engine, error) {
 	uri, err := inSchema(ctx, dsn)
 	if err != nil {
 		return nil, err
@@ -95,32 +86,16 @@ func Open(ctx context.Context, dsn string, options Options) (*Engine, error) {
 	if err := migrate(ctx, uri); err != nil {
 		return nil, fmt.Errorf("openfga migrations: %w", err)
 	}
-	datastore, err := postgres.New(uri, sqlcommon.NewConfig(sqlcommon.WithLogger(logger.NewNoopLogger()), sqlcommon.WithMaxOpenConns(options.MaxOpenConns)))
+	datastore, err := postgres.New(uri, sqlcommon.NewConfig(sqlcommon.WithLogger(logger.NewNoopLogger())))
 	if err != nil {
 		return nil, err
 	}
-	if options.ListObjectsMaxResults == 0 {
-		options.ListObjectsMaxResults = 100000
-	}
-	if options.ListUsersMaxResults == 0 {
-		options.ListUsersMaxResults = 100000
-	}
-	if options.ListDeadline == 0 {
-		options.ListDeadline = 3 * time.Second
-	}
-	srv, err := server.NewServerWithOpts(
-		server.WithDatastore(datastore),
-		server.WithLogger(logger.NewNoopLogger()),
-		server.WithListObjectsMaxResults(options.ListObjectsMaxResults),
-		server.WithListUsersMaxResults(options.ListUsersMaxResults),
-		server.WithListObjectsDeadline(options.ListDeadline),
-		server.WithListUsersDeadline(options.ListDeadline),
-	)
+	srv, err := server.NewServerWithOpts(server.WithDatastore(datastore), server.WithLogger(logger.NewNoopLogger()))
 	if err != nil {
 		datastore.Close()
 		return nil, err
 	}
-	engine := &Engine{server: srv, close: func() { srv.Close(); datastore.Close() }, options: options}
+	engine := &Engine{server: srv, close: func() { srv.Close(); datastore.Close() }}
 	if err := engine.prepare(ctx); err != nil {
 		engine.Close()
 		return nil, err
@@ -281,7 +256,7 @@ func (e *Engine) ListObjects(ctx context.Context, p Principal, typ, relation str
 	if err != nil {
 		return nil, err
 	}
-	if len(resp.GetObjects()) >= int(e.options.ListObjectsMaxResults) || time.Since(began) >= e.options.ListDeadline {
+	if len(resp.GetObjects()) >= serverconfig.DefaultListObjectsMaxResults || time.Since(began) >= serverconfig.DefaultListObjectsDeadline {
 		return nil, ErrIncomplete
 	}
 	return resp.GetObjects(), nil
@@ -304,7 +279,7 @@ func (e *Engine) ListUsers(ctx context.Context, object, relation string) ([]stri
 		if err != nil {
 			return nil, err
 		}
-		if len(resp.GetUsers()) >= int(e.options.ListUsersMaxResults) || time.Since(began) >= e.options.ListDeadline {
+		if len(resp.GetUsers()) >= serverconfig.DefaultListUsersMaxResults || time.Since(began) >= serverconfig.DefaultListUsersDeadline {
 			return nil, ErrIncomplete
 		}
 		for _, u := range resp.GetUsers() {

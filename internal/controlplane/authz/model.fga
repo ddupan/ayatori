@@ -9,30 +9,41 @@ type group
   relations
     define member: [user, workload]
 
+# grant_<角色> 是绑定投射成的 tuple；角色关系在其上叠加阶梯与继承。
 type platform
   relations
-    define admin: [user, workload, group#member]
+    define grant_admin: [user, workload, group#member]
+    define admin: grant_admin
 
 type project
   relations
     define platform: [platform]
-    define admin: [user, workload, group#member] or admin from platform
-    define manager: [user, workload, group#member] or admin
-    define member: [user, workload, group#member] or manager
-    define reader: [user, workload, group#member] or member
+    define grant_admin: [user, workload, group#member]
+    define grant_manager: [user, workload, group#member]
+    define grant_member: [user, workload, group#member]
+    define grant_reader: [user, workload, group#member]
     define service: [workload]
+    define admin: grant_admin or admin from platform
+    define manager: grant_manager or admin
+    define member: grant_member or manager
+    define reader: grant_reader or member
     define can_get: reader
-    define can_list_loadbalancers: reader
+    define can_list_loadbalancers: reader or service
     define can_create_loadbalancer: member
     define can_set_iam_policy: admin
 
 type loadbalancer
   relations
     define project: [project]
-    define admin: [user, workload, group#member] or admin from project
-    define member: [user, workload, group#member] or admin or member from project
-    define reader: [user, workload, group#member] or member or reader from project
+    define grant_admin: [user, workload, group#member]
+    define grant_member: [user, workload, group#member]
+    define grant_reader: [user, workload, group#member]
+    define admin: grant_admin or admin from project
+    define member: grant_member or admin or member from project
+    define reader: grant_reader or member or reader from project
     define service: service from project
+    # granted 只含对象级绑定：没有项目级 list 权限时，项目内可见的对象只来自它，结果规模等于主体的对象级绑定数。
+    define granted: grant_reader or grant_member or grant_admin
     define can_get: reader or service
     define can_update: member
     define can_delete: admin

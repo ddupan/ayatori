@@ -148,12 +148,12 @@ func lbStructure(project, name string) []authz.Tuple {
 func (w *world) tuples() []authz.Tuple {
 	var out []authz.Tuple
 	for _, m := range w.platformAdmins {
-		out = append(out, authz.Tuple{User: m, Relation: "admin", Object: "platform:ayatori"})
+		out = append(out, authz.Tuple{User: m, Relation: "grant_admin", Object: "platform:ayatori"})
 	}
 	for _, p := range w.projects {
 		out = append(out, projectStructure(p)...)
 		for _, b := range w.projectBinds[p] {
-			out = append(out, authz.Tuple{User: b.member, Relation: roleNames[b.role], Object: "project:" + p})
+			out = append(out, authz.Tuple{User: b.member, Relation: "grant_" + roleNames[b.role], Object: "project:" + p})
 		}
 		for _, s := range w.services[p] {
 			out = append(out, authz.Tuple{User: s, Relation: service, Object: "project:" + p})
@@ -161,7 +161,7 @@ func (w *world) tuples() []authz.Tuple {
 		for _, n := range w.lbs[p] {
 			out = append(out, authz.Tuple{User: "project:" + p, Relation: "project", Object: lbObject(p, n)})
 			for _, b := range w.lbBinds[p+"/"+n] {
-				out = append(out, authz.Tuple{User: b.member, Relation: roleNames[b.role], Object: lbObject(p, n)})
+				out = append(out, authz.Tuple{User: b.member, Relation: "grant_" + roleNames[b.role], Object: lbObject(p, n)})
 			}
 		}
 	}
@@ -209,8 +209,10 @@ var lbRelations = []string{canGet, "can_update", "can_delete", "can_update_statu
 func (w *world) expectProject(p authz.Principal, relation, project string) bool {
 	r := w.projectRole(identities(p), project)
 	switch relation {
-	case canGet, "can_list_loadbalancers":
+	case canGet:
 		return r >= reader
+	case "can_list_loadbalancers":
+		return r >= reader || slices.Contains(w.services[project], p.Subject)
 	case "can_create_loadbalancer":
 		return r >= member
 	case "can_set_iam_policy":

@@ -22,9 +22,9 @@ var tenfold = size{projects: 50, lbsPerProject: 100, users: 100, groups: 15, wor
 
 const team = "project:team"
 
-func open(t *testing.T, options authz.Options) *authz.Engine {
+func open(t *testing.T) *authz.Engine {
 	t.Helper()
-	engine, err := authz.Open(t.Context(), testenv.PostgreSQLDatabase(t), options)
+	engine, err := authz.Open(t.Context(), testenv.PostgreSQLDatabase(t))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -43,7 +43,7 @@ func load(t *testing.T, engine *authz.Engine, w *world) {
 }
 
 func TestEngineAgreesWithDesignedSemantics(t *testing.T) {
-	engine := open(t, authz.Options{})
+	engine := open(t)
 	w := generate(1, homelab)
 	load(t, engine, w)
 	ctx := t.Context()
@@ -99,9 +99,9 @@ func TestEngineAgreesWithDesignedSemantics(t *testing.T) {
 	t.Logf("checked %d (principal, relation, object) triples, %d mismatches; batch check per project: %s", checked, mismatches, batches)
 }
 
-// 列出项目内 LB：先检查项目级 list 权限；没有则用 ListObjects 找出可见对象，再按项目取交集。
+// 列出项目内 LB：先检查项目级 list 权限；没有则用 ListObjects 找出对象级绑定的对象，再按项目取交集。
 func TestListingFiltersPerObject(t *testing.T) {
-	engine := open(t, authz.Options{})
+	engine := open(t)
 	w := generate(2, homelab)
 	load(t, engine, w)
 	ctx := t.Context()
@@ -139,7 +139,7 @@ func list(ctx context.Context, engine *authz.Engine, p authz.Principal, w *world
 		}
 		return visible, true, nil
 	}
-	objects, err := engine.ListObjects(ctx, p, "loadbalancer", canGet)
+	objects, err := engine.ListObjects(ctx, p, "loadbalancer", "granted")
 	if err != nil {
 		return nil, false, err
 	}
@@ -151,35 +151,17 @@ func list(ctx context.Context, engine *authz.Engine, p authz.Principal, w *world
 	return visible, false, nil
 }
 
-// 十倍规模：OpenFGA 的默认上限会悄悄截断，Engine 把它报告为 ErrIncomplete；放宽上限后结果完整。
+// 十倍规模：只凭对象级绑定列出项目时结果完整；平台 admin 若跨项目 ListObjects 会超过默认上限，
+// OpenFGA 静默截断，Engine 报告为 ErrIncomplete。
 func TestTenfoldScale(t *testing.T) {
 	w := generate(3, tenfold)
-	platformAdmin := authz.User(w.users[0], w.tokenGroups[w.users[0]]...)
-	total := w.objectCount() - len(w.projects)
-
-	t.Run("OpenFGA default limit", func(t *testing.T) {
-		engine := open(t, authz.Options{ListObjectsMaxResults: 1000})
-		load(t, engine, w)
-		if _, err := engine.ListObjects(t.Context(), platformAdmin, "loadbalancer", canGet); !errors.Is(err, authz.ErrIncomplete) {
-			t.Fatalf("got %v, want ErrIncomplete", err)
-		}
-	})
-
-	engine := open(t, authz.Options{})
+	engine := open(t)
 	load(t, engine, w)
-	runs := make(timings, 0, 3)
-	for range 3 {
-		began := time.Now()
-		got, err := engine.ListObjects(t.Context(), platformAdmin, "loadbalancer", canGet)
-		if err != nil {
-			t.Fatal(err)
-		}
-		runs = append(runs, time.Since(began))
-		if len(got) != total {
-			t.Fatalf("platform admin sees %d of %d load balancers", len(got), total)
-		}
+
+	platformAdmin := authz.User(w.users[0], w.tokenGroups[w.users[0]]...)
+	if _, err := engine.ListObjects(t.Context(), platformAdmin, "loadbalancer", canGet); !errors.Is(err, authz.ErrIncomplete) {
+		t.Fatalf("platform admin listing all %d load balancers: got %v, want ErrIncomplete", w.objectCount()-len(w.projects), err)
 	}
-	t.Logf("platform admin ListObjects of all %d load balancers: %s", total, runs)
 
 	var slow timings
 	for _, p := range w.principals()[1:] {
@@ -244,10 +226,10 @@ func TestTenfoldScale(t *testing.T) {
 }
 
 func TestRevocationTakesEffectOnNextCheck(t *testing.T) {
-	engine := open(t, authz.Options{})
+	engine := open(t)
 	ctx := t.Context()
 	alice := authz.User("alice")
-	grant := authz.Tuple{User: alice.Subject, Relation: "reader", Object: team}
+	grant := authz.Tuple{User: alice.Subject, Relation: "grant_reader", Object: team}
 	if err := engine.Write(ctx, []authz.Tuple{grant}, nil); err != nil {
 		t.Fatal(err)
 	}
@@ -264,10 +246,10 @@ func TestRevocationTakesEffectOnNextCheck(t *testing.T) {
 
 // 新对象的结构关系尚未投射时，靠 contextual tuples 让项目成员立刻读到。
 func TestStructureTravelsWithTheCheck(t *testing.T) {
-	engine := open(t, authz.Options{})
+	engine := open(t)
 	ctx := t.Context()
 	bob := authz.User("bob", "web-team")
-	if err := engine.Write(ctx, []authz.Tuple{{User: "group:web-team#member", Relation: "member", Object: team}}, nil); err != nil {
+	if err := engine.Write(ctx, []authz.Tuple{{User: "group:web-team#member", Relation: "grant_member", Object: team}}, nil); err != nil {
 		t.Fatal(err)
 	}
 	fresh := lbObject("team", "just-created")
@@ -283,7 +265,7 @@ func TestStructureTravelsWithTheCheck(t *testing.T) {
 }
 
 func TestWorkloadIdentity(t *testing.T) {
-	engine := open(t, authz.Options{})
+	engine := open(t)
 	ctx := t.Context()
 	provider, err := authz.Workload("spiffe://lab.example.test/ns/ayatori/sa/cloud-provider")
 	if err != nil {
@@ -314,7 +296,7 @@ func TestSharesDatabaseWithControlPlane(t *testing.T) {
 	}
 	defer db.Close()
 	for range 2 {
-		engine, err := authz.Open(ctx, dsn, authz.Options{})
+		engine, err := authz.Open(ctx, dsn)
 		if err != nil {
 			t.Fatal(err)
 		}
