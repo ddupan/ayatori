@@ -1,4 +1,4 @@
-// Package authz 是 ADR-0029 授权的 PoC：嵌入 OpenFGA 作为求值引擎。绑定由 Ayatori 记录并投射为 tuples；
+// Package authz 是 ADR-0029 的授权引擎：嵌入 OpenFGA 求值。绑定由 Ayatori 记录并投射为 tuples；
 // 对象的结构关系（属于哪个项目）在检查时作为 contextual tuples 传入，组成员关系来自 token，同样按次传入。
 package authz
 
@@ -26,6 +26,7 @@ import (
 	"github.com/pressly/goose/v3"
 	"github.com/pressly/goose/v3/lock"
 	"github.com/spiffe/go-spiffe/v2/spiffeid"
+	"google.golang.org/protobuf/types/known/wrapperspb"
 )
 
 //go:embed model.fga
@@ -38,6 +39,10 @@ const (
 	storeName = "ayatori"
 	// batchSize 是 OpenFGA BatchCheck 与 Write 的默认单次上限（50 与 100），取较小者。
 	batchSize = 50
+	// readPageSize 是 Read 的单页上限。
+	readPageSize = 100
+	// ignore 让 Write 忽略重复写入与删除不存在的 tuple。
+	ignore = "ignore"
 )
 
 type Tuple struct {
@@ -177,15 +182,16 @@ func (e *Engine) prepare(ctx context.Context) error {
 func (e *Engine) Close() { e.close() }
 
 // Write 写入与删除 tuples，按 OpenFGA 的单次上限分批；各批之间不是原子的。
+// Write 写入与删除 tuples。幂等：已存在的写入与不存在的删除被忽略，重放同一批变更不会失败。
 func (e *Engine) Write(ctx context.Context, writes, deletes []Tuple) error {
 	for len(writes) > 0 || len(deletes) > 0 {
 		req := &openfgav1.WriteRequest{StoreId: e.store, AuthorizationModelId: e.model}
 		if n := min(len(writes), batchSize); n > 0 {
-			req.Writes = &openfgav1.WriteRequestWrites{TupleKeys: keys(writes[:n])}
+			req.Writes = &openfgav1.WriteRequestWrites{TupleKeys: keys(writes[:n]), OnDuplicate: ignore}
 			writes = writes[n:]
 		}
 		if n := min(len(deletes), batchSize); n > 0 {
-			req.Deletes = &openfgav1.WriteRequestDeletes{TupleKeys: deleteKeys(deletes[:n])}
+			req.Deletes = &openfgav1.WriteRequestDeletes{TupleKeys: deleteKeys(deletes[:n]), OnMissing: ignore}
 			deletes = deletes[n:]
 		}
 		if _, err := e.server.Write(ctx, req); err != nil {
@@ -193,6 +199,26 @@ func (e *Engine) Write(ctx context.Context, writes, deletes []Tuple) error {
 		}
 	}
 	return nil
+}
+
+// Tuples 读取已存储的全部 tuples，供投射与期望状态比对。
+func (e *Engine) Tuples(ctx context.Context) ([]Tuple, error) {
+	var out []Tuple
+	req := &openfgav1.ReadRequest{StoreId: e.store, PageSize: wrapperspb.Int32(readPageSize)}
+	for {
+		resp, err := e.server.Read(ctx, req)
+		if err != nil {
+			return nil, err
+		}
+		for _, t := range resp.GetTuples() {
+			k := t.GetKey()
+			out = append(out, Tuple{User: k.GetUser(), Relation: k.GetRelation(), Object: k.GetObject()})
+		}
+		if resp.GetContinuationToken() == "" {
+			return out, nil
+		}
+		req.ContinuationToken = resp.GetContinuationToken()
+	}
 }
 
 func (e *Engine) Check(ctx context.Context, p Principal, relation, object string, structure []Tuple) (bool, error) {

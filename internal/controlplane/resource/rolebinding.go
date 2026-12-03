@@ -65,8 +65,20 @@ func ObjectScope(project, target string) (Scope, error) {
 	return s, nil
 }
 
-func loadBalancerScope(project, name string) Scope {
+func LoadBalancerScope(project, name string) Scope {
 	return Scope{project: project, target: loadBalancers + "/" + name}
+}
+
+// Parent 是包含该范围的范围：对象属于项目，项目属于平台；平台没有。
+func (s Scope) Parent() (Scope, bool) {
+	switch {
+	case s.project == "":
+		return Scope{}, false
+	case s.target == "":
+		return PlatformScope(), true
+	default:
+		return ProjectScope(s.project), true
+	}
 }
 
 func (s Scope) object() (collection, string, bool) {
@@ -308,4 +320,43 @@ func dropRoleBindings(ctx context.Context, tx *store.Tx, scope Scope) error {
 		}
 	}
 	return nil
+}
+
+// AuthorizationFacts 是一个快照中授权所依据的事实：对象的结构（项目与其中的对象）与角色绑定。
+type AuthorizationFacts struct {
+	Objects      []Scope
+	RoleBindings []RoleBinding
+}
+
+// AuthorizationFacts 在一致快照中读取全部事实，并给出快照的 revision。
+func (s *Store) AuthorizationFacts(ctx context.Context) (AuthorizationFacts, store.Revision, error) {
+	var facts AuthorizationFacts
+	var revision store.Revision
+	err := s.db.Read(ctx, func(tx pgx.Tx, current store.Revision) error {
+		rows, err := tx.Query(ctx, `SELECT name, '' FROM projects UNION ALL SELECT project, name FROM load_balancers`)
+		if err != nil {
+			return err
+		}
+		facts.Objects, err = pgx.CollectRows(rows, func(row pgx.CollectableRow) (Scope, error) {
+			var project, name string
+			if err := row.Scan(&project, &name); err != nil {
+				return Scope{}, err
+			}
+			if name == "" {
+				return ProjectScope(project), nil
+			}
+			return LoadBalancerScope(project, name), nil
+		})
+		if err != nil {
+			return err
+		}
+		rows, err = tx.Query(ctx, `SELECT `+roleBindingColumns+` FROM role_bindings`)
+		if err != nil {
+			return err
+		}
+		facts.RoleBindings, err = pgx.CollectRows(rows, scanRoleBinding)
+		revision = current
+		return err
+	})
+	return facts, revision, err
 }
