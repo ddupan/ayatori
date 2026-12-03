@@ -125,8 +125,9 @@ failed=()
 for entry in "${packages[@]}"; do
 	pkg=${entry%% *}
 	start=$SECONDS
-	# 测试以包目录为工作目录（CRD 等相对路径）。
-	if (cd "${entry#* }" && "$out/${pkg//\//_}.test" -test.count=1 -test.timeout=30m); then
+	# 测试以包目录为工作目录（CRD 等相对路径）。INTEGRATION_TEST_FLAGS 追加测试二进制的参数，如 -test.v。
+	# shellcheck disable=SC2086
+	if (cd "${entry#* }" && "$out/${pkg//\//_}.test" -test.count=1 -test.timeout=30m ${INTEGRATION_TEST_FLAGS:-}); then
 		echo "ok   $pkg $((SECONDS - start))s"
 	else
 		echo "FAIL $pkg $((SECONDS - start))s"

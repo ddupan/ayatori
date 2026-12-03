@@ -145,9 +145,37 @@ Subscribe(kind, fromRevision) → 有序事件流 | ErrRevisionTooOld（客户�
 
 - 认证：人经 iam-login OIDC；workload、Agent、节点与自动化经 SPIFFE。Agent 身份由 SPIFFE 取代 CSR 客户端
   证书，具体用 X.509-SVID mTLS 还是 JWT-SVID 在 PoC 中确定。
-- 授权：接入现成策略引擎，候选 OpenFGA（Zanzibar 模型，原生支持"X 能看到哪些对象"）与 cedar-go，由 PoC
-  选定。主体包括 OIDC 用户、组与 SPIFFE ID；角色可以绑定到单个对象或项目；list 与 watch 按可见性过滤。
-- 审计：每次写入与其审计记录在同一事务中提交。
+- 授权：嵌入 OpenFGA 作为求值引擎（`internal/controlplane/authz`，模型 `model.fga`）。依据：维护者讨论
+  （"openfga 的模型可能是对的""与其搞 k8s 的 rbac model 不如同时也研究一下主流 cloud 的 model""如果我们接受
+  最终一致性呢？"），以及对 AWS、GCP、Azure、OpenStack、Proxmox VE 授权模型的调研。
+  - 形态参照 GCP IAM（它本身建在 Zanzibar 之上）：IAM policy 挂在项目或单个对象上，内容是角色到主体的
+    bindings，etag 即 revision。角色阶梯 reader ⊂ member ⊂ manager ⊂ admin；另有独立的 `service`（workload
+    写 status）与平台级 `platform:ayatori#admin`，不由"某个项目的 admin"推导全局权限（OpenStack 为此花了约
+    14 年）。不做 deny、边界策略与条件，需要时作为独立一层再评估。
+  - 主体：`user:<OIDC sub>`、`group:<名字>#member`、`workload:<trust domain><path>`（SPIFFE ID 去掉 scheme，
+    OpenFGA 的 id 不允许 `:`）。组成员关系来自 token，检查时作为 contextual tuples 传入，不存储。
+  - 数据源：绑定由 Ayatori 记录，与其他资源同一事务、带审计；投射 reconciler 按 revision 把绑定与对象的结构
+    关系（属于哪个项目）写成 tuples。结构关系在检查时也作为 contextual tuples 传入，刚创建的对象不必等投射。
+  - 一致性：最终一致。撤销在投射完成后生效；投射滞后（最新绑定 revision 与已投射 revision 之差）作为指标并
+    告警，绑定的 status 公布是否已生效；token 中的组在 token 过期前不随 IdP 变化。先例：AWS 不承诺上限，GCP
+    通常 2–7 分钟，Azure 最多 10 分钟，OpenStack 各服务缓存 token 验证结果 300s。
+  - list：API 只在项目内列出对象并分页，不提供跨项目列出全部资源的接口（管理员同样如此）。先在项目上检查
+    list 权限，通过则从控制面数据库分页返回；否则用 ListObjects 取主体凭对象级绑定（模型中的 `granted`，不含
+    项目级继承）可见的对象，再与项目求交，结果规模等于该主体的对象级绑定数。因此保留 OpenFGA 的默认上限
+    （1000 条、3s）。OpenFGA 达到上限或截止时间时静默返回截断结果，`authz.Engine` 把它报告为错误（fail
+    closed）。BatchCheck 只用于少量对象：每次检查沿角色阶梯与继承链扇出多次元组查询。watch 对每个事件单独
+    检查。
+  - OpenFGA 的表与它的 goose 版本表放在独立的 `openfga` schema，否则与控制面共用 `goose_db_version`；迁移由
+    我们的 goose provider 执行 OpenFGA 随版本发布的 SQL，不用它的 migrate 包（会链接 MySQL 与 SQLite 驱动）。
+  - 否决：
+    - 在写事务内由 OpenFGA 判定：它不能在调用方的事务或快照中求值，也没有 zookie；contextual tuples 只能增加
+      关系，表达不了撤销。
+    - 自写 SQL 求值并保持"以后可换成引擎"：层级不会自然加深，替换不会发生，结果是维护一个自研权限引擎。
+    - cedar-go：求值器成熟，但"请求适用哪些绑定"的实体加载要自己写，等于半个关系引擎；稳定 API 没有部分
+      求值，list 只能逐对象。
+    - 检查前等待投射追上（用 revision 自造 zookie）：投射停住时所有请求被拒，包括来修复问题的管理员；
+      homelab 主体少，撤销后立刻放入敏感对象的场景罕见。以后需要时可作为检查前的一道闸加入，不改 API 与数据。
+- 审计：每次写入与其审计记录在同一事务中提交；授权拒绝同样记录 {主体, 权限, 对象, 结果}。
 
 ## 验证：LB PoC
 
@@ -167,7 +195,8 @@ Terraform provider 声明一个 LB。
 **判定标准**：
 
 1. 事务：并发创建指定相同 VIP 的 LB 只有一个成功；删除顺序在事务与状态机中表达，无 finalizer。
-2. 可见性：越权对象在 list 与 watch 中均不可见；权限撤销后 watch 的行为先定义再验证。
+2. 可见性：越权对象在 list 与 watch 中均不可见；撤销在投射完成后生效，之后 watch 对每个事件的检查拒绝，
+   投射停住时滞后指标上升。
 3. broker 契约（以后换事件来源时作为 contract test 复用）：断线续传、revision 过期后重新 list、并发写入下
    不漏不乱。
 4. 恢复：现有 `internal/loadbalancer/**/*_integration_test.go` 覆盖的 Agent 重启、后端结果不确定等场景在
@@ -176,6 +205,19 @@ Terraform provider 声明一个 LB。
    改动单独统计。参照现状：LB controller 约 820 行（不含测试）、bootstrap 约 100 行、VAP 44 行。
 
 任一事务或可见性标准不成立，本 ADR 不定案，回到备选 A 重新评估。
+
+**授权引擎 PoC 结果**（2026-12-03，`internal/controlplane/authz` 的集成测试，按种子生成假数据）：
+
+- 语义：8 个项目 × 25 个 LB、30 个用户、6 个组、8 个 workload；31,616 个（主体, 权限, 对象）组合与按设计
+  语义直接计算的期望值逐项一致。改动模型中的继承（平台 admin、项目 reader 到 LB）会被测出。
+- 项目内 list 延迟：上述规模下，有项目级权限 p50 约 1ms；只有对象级绑定 p50 约 2.5ms。十倍规模（5,000
+  个 LB，每项目 100 个）下只有对象级绑定 p50 约 3ms、p95 约 5ms，结果完整。BatchCheck 100 个对象约 0.5–0.8s，
+  瓶颈是每次检查的查询扇出，增加连接数无改善。
+- 截断：跨项目按 `can_get` 做 ListObjects 时，能读多个大项目的主体会超过默认上限（平台 admin 在十倍规模下
+  只拿到 5,000 个中的 1,000 个，不报错）；Engine 把它报告为错误。按 `granted` 列出则不受影响。
+- 撤销：删除 tuple 后下一次检查即拒绝（OpenFGA 默认不缓存）。
+- 代价：strip 后的二进制 19.7MB → 31.3MB；新增直接依赖 openfga、openfga/api、openfga/language。
+- 测量条件：本机 Docker PostgreSQL，`SELECT 1` 往返约 0.12ms；生产库经网络时，查询扇出会放大延迟。
 
 ## 迁移
 
@@ -201,7 +243,6 @@ Terraform provider 声明一个 LB。
 
 ## 待定
 
-- 授权引擎选型（OpenFGA 或 cedar-go）。
 - Agent 的 SPIFFE 认证方式（X.509-SVID mTLS 或 JWT-SVID）。
 - registry 授权是投射到 zot `accessControl`，还是由 Ayatori 经 token 协议在请求时判定（取决于 zot 在
   `bearer.cert` 下是否只依据 token 的 access claims 授权）。
