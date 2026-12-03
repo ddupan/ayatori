@@ -207,6 +207,9 @@ CONTROLLER_GEN ?= $(LOCALBIN)/controller-gen
 GOLANGCI_LINT = $(LOCALBIN)/golangci-lint
 OAPI_CODEGEN ?= $(LOCALBIN)/oapi-codegen
 OGEN ?= $(LOCALBIN)/ogen
+BUF ?= $(LOCALBIN)/buf
+PROTOC_GEN_GO ?= $(LOCALBIN)/protoc-gen-go
+PROTOC_GEN_GO_GRPC ?= $(LOCALBIN)/protoc-gen-go-grpc
 
 ## Tool Versions
 # renovate: datasource=go depName=sigs.k8s.io/kustomize/kustomize/v5
@@ -234,6 +237,10 @@ GOLANGCI_LINT_VERSION ?= v2.15.0
 OAPI_CODEGEN_VERSION ?= v2.9.0
 # renovate: datasource=go depName=github.com/ogen-go/ogen
 OGEN_VERSION ?= v1.27.0
+# renovate: datasource=go depName=github.com/bufbuild/buf
+BUF_VERSION ?= v1.75.0
+# renovate: datasource=go depName=google.golang.org/grpc/cmd/protoc-gen-go-grpc
+PROTOC_GEN_GO_GRPC_VERSION ?= v1.6.2
 # 与 LB 主机部署的 dataplaneapi 版本一致；升级时同时更新校验和并重新生成。
 DATAPLANEAPI_VERSION ?= v3.4.3
 DATAPLANEAPI_SPEC_SHA256 ?= 035a0dc6f44251fdf5c5b5a32bd62827c027c238a774888b899f1b6bce20a566
@@ -279,6 +286,23 @@ $(OGEN): $(LOCALBIN)
 .PHONY: generate-controlplane-api
 generate-controlplane-api: ogen ## 从 api/controlplane/openapi.yaml 生成控制面服务端与客户端。
 	"$(OGEN)" -target api/controlplane -package controlplane -clean api/controlplane/openapi.yaml
+
+.PHONY: buf protoc-gen-go protoc-gen-go-grpc
+buf: $(BUF) ## Download buf locally if necessary.
+$(BUF): $(LOCALBIN)
+	$(call go-install-tool,$(BUF),github.com/bufbuild/buf/cmd/buf,$(BUF_VERSION))
+# protoc-gen-go 与运行时同属 google.golang.org/protobuf，取 go.mod 中的版本。
+protoc-gen-go: $(PROTOC_GEN_GO)
+$(PROTOC_GEN_GO): $(LOCALBIN)
+	$(call go-install-tool,$(PROTOC_GEN_GO),google.golang.org/protobuf/cmd/protoc-gen-go,$(call gomodver,google.golang.org/protobuf))
+protoc-gen-go-grpc: $(PROTOC_GEN_GO_GRPC)
+$(PROTOC_GEN_GO_GRPC): $(LOCALBIN)
+	$(call go-install-tool,$(PROTOC_GEN_GO_GRPC),google.golang.org/grpc/cmd/protoc-gen-go-grpc,$(PROTOC_GEN_GO_GRPC_VERSION))
+
+# 主进程与 reconciler 子进程之间的 gRPC 契约（ADR-0029，hashicorp/go-plugin）。
+.PHONY: generate-controlplane-proto
+generate-controlplane-proto: buf protoc-gen-go protoc-gen-go-grpc ## 生成控制面子进程的 gRPC 代码。
+	cd internal/controlplane/dnsplugin && PATH="$(LOCALBIN):$$PATH" "$(BUF)" generate
 
 .PHONY: golangci-lint
 golangci-lint: $(GOLANGCI_LINT) ## Download golangci-lint locally if necessary.

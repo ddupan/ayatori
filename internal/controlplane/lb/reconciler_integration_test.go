@@ -10,7 +10,6 @@ import (
 	"net/http/httptest"
 	"net/netip"
 	"slices"
-	"strconv"
 	"testing"
 	"time"
 
@@ -23,37 +22,23 @@ import (
 )
 
 const (
-	pdnsAPIKey = "AYATORI-TEST-ONLY"
-	zoneName   = "lb.example.test"
-	team       = "team"
-	web        = "web"
-	vip        = "10.62.0.2"
-	hostname   = web + "." + team + "." + zoneName
+	zoneName = "lb.example.test"
+	team     = "team"
+	web      = "web"
+	vip      = "10.62.0.2"
+	hostname = web + "." + team + "." + zoneName
 )
 
 var pool = address.Pool{Prefix: netip.MustParsePrefix("10.62.0.0/29")}
 
-// startZone 连接 hack/integration-test.sh 启动的 PowerDNS，删除上个场景的 zone 后重建。
 func startZone(t *testing.T) *powerdns.Zone {
 	t.Helper()
-	_, port := testenv.Container(t, "pdns", 8081)
-	zone := powerdns.New("http://127.0.0.1:"+strconv.Itoa(port), pdnsAPIKey, zoneName, http.DefaultClient)
-	_ = zone.Client.Zones.Delete(t.Context(), zoneName+".")
-	for deadline := time.Now().Add(30 * time.Second); ; time.Sleep(200 * time.Millisecond) {
-		_, err := zone.Client.Zones.AddNative(t.Context(), zoneName+".", false, "", false, "", "", true,
-			[]string{"ns." + zoneName + "."})
-		if err == nil {
-			return zone
-		}
-		if time.Now().After(deadline) {
-			t.Fatalf("cannot create fixture zone: %v", err)
-		}
-	}
+	return powerdns.New(testenv.PowerDNSZone(t, zoneName), testenv.PowerDNSAPIKey, zoneName, http.DefaultClient)
 }
 
 // unreachableZone 指向没有服务监听的端口：每次调用都真实地失败。
 func unreachableZone() *powerdns.Zone {
-	return powerdns.New("http://127.0.0.1:1", pdnsAPIKey, zoneName, http.DefaultClient)
+	return powerdns.New("http://127.0.0.1:1", testenv.PowerDNSAPIKey, zoneName, http.DefaultClient)
 }
 
 // controlPlane 是一次主进程的运行；stop 模拟进程退出，同一数据库可以再启动一次。
