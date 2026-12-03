@@ -5,10 +5,15 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"time"
 
 	"github.com/spiffe/go-spiffe/v2/svid/jwtsvid"
 	"github.com/spiffe/go-spiffe/v2/workloadapi"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
+	"k8s.io/apimachinery/pkg/util/wait"
 	"k8s.io/client-go/rest"
+	"k8s.io/client-go/util/retry"
 )
 
 // ErrNoMachineIdentity：这台机器上没有可用的机器身份。
@@ -59,5 +64,22 @@ func MachineConfig(ctx context.Context, server string, pinned []byte) (*rest.Con
 	if err != nil {
 		return nil, err
 	}
-	return RESTConfig(ctx, profile, func(ctx context.Context) (string, error) { return MachineToken(ctx, profile) })
+	return RESTConfig(ctx, profile, waitForIdentity(func(ctx context.Context) (string, error) { return MachineToken(ctx, profile) }))
+}
+
+// identityBackoff 约 7.5 秒：新 Pod 启动时 SPIRE 往往还没为它签发身份，Workload API 回 PermissionDenied
+// （"no identity issued"）。等得更久的情况交给重启。
+var identityBackoff = wait.Backoff{Steps: 5, Duration: 500 * time.Millisecond, Factor: 2}
+
+// waitForIdentity 在 Workload API 尚未签发身份时短暂重试 token。
+func waitForIdentity(token TokenFunc) TokenFunc {
+	return func(ctx context.Context) (string, error) {
+		var jwt string
+		err := retry.OnError(identityBackoff, func(err error) bool { return status.Code(err) == codes.PermissionDenied },
+			func() (err error) {
+				jwt, err = token(ctx)
+				return err
+			})
+		return jwt, err
+	}
 }
