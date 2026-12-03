@@ -206,10 +206,10 @@ func TestTenfoldScale(t *testing.T) {
 		want[m] = true
 	}
 	for _, b := range w.projectBinds[project] {
-		want[b.member] = true
+		want[b.subject] = true
 	}
 	for _, b := range w.lbBinds[project+"/"+w.lbs[project][0]] {
-		want[b.member] = true
+		want[b.subject] = true
 	}
 	for _, s := range w.services[project] {
 		want[s] = true
@@ -229,7 +229,7 @@ func TestRevocationTakesEffectOnNextCheck(t *testing.T) {
 	engine := open(t)
 	ctx := t.Context()
 	alice := authz.User("alice")
-	grant := authz.Tuple{User: alice.Subject, Relation: "grant_reader", Object: team}
+	grant := authz.Tuple{User: alice.Subject, Relation: "grant_view", Object: team}
 	if err := engine.Write(ctx, []authz.Tuple{grant}, nil); err != nil {
 		t.Fatal(err)
 	}
@@ -249,7 +249,7 @@ func TestStructureTravelsWithTheCheck(t *testing.T) {
 	engine := open(t)
 	ctx := t.Context()
 	bob := authz.User("bob", "web-team")
-	if err := engine.Write(ctx, []authz.Tuple{{User: "group:web-team#member", Relation: "grant_member", Object: team}}, nil); err != nil {
+	if err := engine.Write(ctx, []authz.Tuple{{User: "group:web-team#member", Relation: "grant_edit", Object: team}}, nil); err != nil {
 		t.Fatal(err)
 	}
 	fresh := lbObject("team", "just-created")
