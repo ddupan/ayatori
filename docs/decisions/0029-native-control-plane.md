@@ -148,9 +148,13 @@ Subscribe(kind, fromRevision) → 有序事件流 | ErrRevisionTooOld（客户�
 - 授权：嵌入 OpenFGA 作为求值引擎（`internal/controlplane/authz`，模型 `model.fga`）。依据：维护者讨论
   （"openfga 的模型可能是对的""与其搞 k8s 的 rbac model 不如同时也研究一下主流 cloud 的 model""如果我们接受
   最终一致性呢？"），以及对 AWS、GCP、Azure、OpenStack、Proxmox VE 授权模型的调研。
-  - 形态参照 k8s RoleBinding 与 Azure role assignment：每条授权是一个独立资源 `{role, subject}`，挂在平台、
-    项目或单个对象的 `roleBindings` 集合下，不可修改，同一范围内相同的角色与主体只能绑定一次。一条绑定对应
-    Terraform 的一个资源与 OpenFGA 的一条 tuple，并发修改互不冲突，生效状态落在单条绑定上。
+  - 形态参照 k8s RoleBinding 与 Azure role assignment：每条授权是一个独立资源 `{role, subject, target}`，
+    不可修改，同一范围内相同的角色与主体只能绑定一次。一条绑定对应 Terraform 的一个资源与 OpenFGA 的一条
+    tuple，并发修改互不冲突，生效状态落在单条绑定上。
+  - 绑定只放在两处：`/v1/platform/rolebindings` 与 `/v1/projects/{p}/rolebindings`（同 k8s 只在 namespace 中
+    放 RoleBinding）。授予项目中的单个对象用 `target`（`<collection>/<name>`，与对象在项目下的路径相同）表达，
+    项目的列表包括这些绑定，可按 target 过滤。否决在每个对象下挂子集合（Azure 式扩展资源）：每新增一种资源
+    多 4 个端点，"谁能访问这个项目"要逐个对象查询。
   - 角色是预定义的：view ⊂ edit ⊂ admin（与 k8s 默认角色同名；维护者确认"只读，edit 和 admin 三层基本就
     够用了"），项目上的角色作用于其中的对象；另有独立的 `service`（只能授予 workload，读取项目中的对象并写
     status）与平台级 admin，不由"某个项目的 admin"推导全局权限（OpenStack 为此花了约 14 年）。不提供自定义
