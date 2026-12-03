@@ -88,7 +88,8 @@ selector；子资源仍只有 status 与 scale；自带的 workspace/RBAC/Maxima
 
 - **主进程**：API、认证、授权、审计、事务、领域聚合、workqueue、变更 broker。所有"下一步做什么、status 写
   什么"在主进程的事务中决定并提交。
-- **reconciler 子进程**：按后端划分（haproxy、powerdns、bao、zot……），不按资源划分。只做 I/O：接收期望
+- **reconciler 子进程**：按主进程直接连接的后端划分（powerdns、bao、zot……），不按资源划分；主机本地的
+  后端仍由主机上的 Agent 收敛（如 LB 主机的 HAProxy，ADR-0022），不进主进程。只做 I/O：接收期望
   配置返回观察到的事实，接收动作返回结果；无状态，可随时重启。这是"adapter 返回事实、聚合决定下一步"的
   分层落成进程边界。
 - 同一二进制以子命令区分角色，由主进程 spawn + exec（Go 运行时多线程，不做无 exec 的 fork）。通信复用
@@ -156,8 +157,8 @@ LoadBalancer 是第一个完整的资源，覆盖了事务（VIP 分配、删除
 LB 测不到按对象过滤 Agent 的读权限（首版每个 LB 落地到全部 Host），改由用户与 cloud-provider 的项目可见性
 测试 list 过滤；Agent 按节点过滤留给 compute 迁移时验证。
 
-**native 纵向切片**：Go 主进程（API、PostgreSQL、授权、审计、workqueue、broker、LB 聚合），haproxy 与
-powerdns 两个 reconciler 子进程，现有 lb-agent 只换 API 客户端（先在 agent 中抽出"读期望配置、写观察
+**native 纵向切片**：Go 主进程（API、PostgreSQL、授权、审计、workqueue、broker、LB 聚合），powerdns
+reconciler 子进程（HAProxy 由各主机的 lb-agent 在本机收敛，ADR-0022），现有 lb-agent 只换 API 客户端（先在 agent 中抽出"读期望配置、写观察
 状态"的端口；现在它直接依赖 controller-runtime 的 cache、`client.Reader` 与 status apply），以及用
 Terraform provider 声明一个 LB。
 
