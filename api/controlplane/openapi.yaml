@@ -8,14 +8,14 @@ info:
     revision 是不透明令牌：客户端只能原样回传（If-Match、watch 的起点），不能比较或运算。
 paths:
 
-  /v1/roleBindings:
+  /v1/platform/rolebindings:
     get:
       operationId: listPlatformRoleBindings
       responses:
         default:
           $ref: "#/components/responses/Problem"
         "200":
-          description: 平台上的全部角色绑定。
+          description: 平台的全部角色绑定。
           content:
             application/json:
               schema:
@@ -28,7 +28,7 @@ paths:
         content:
           application/json:
             schema:
-              $ref: "#/components/schemas/CreateRoleBinding"
+              $ref: "#/components/schemas/CreatePlatformRoleBinding"
       responses:
         default:
           $ref: "#/components/responses/Problem"
@@ -38,7 +38,7 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/RoleBinding"
-  /v1/roleBindings/{binding}:
+  /v1/platform/rolebindings/{binding}:
     parameters:
       - $ref: "#/components/parameters/RoleBinding"
     get:
@@ -59,7 +59,6 @@ paths:
           $ref: "#/components/responses/Problem"
         "204":
           description: 已删除。
-
   /v1/projects:
     get:
       operationId: listProjects
@@ -115,16 +114,22 @@ paths:
           description: 已删除。
 
 
-  /v1/projects/{project}/roleBindings:
+  /v1/projects/{project}/rolebindings:
     parameters:
       - $ref: "#/components/parameters/Project"
     get:
       operationId: listProjectRoleBindings
+      parameters:
+        - name: target
+          in: query
+          description: 只列出授予该对象的绑定，例如 loadbalancers/web。
+          schema:
+            $ref: "#/components/schemas/Target"
       responses:
         default:
           $ref: "#/components/responses/Problem"
         "200":
-          description: 项目上的全部角色绑定。
+          description: 项目（含其中对象）的全部角色绑定。
           content:
             application/json:
               schema:
@@ -137,7 +142,7 @@ paths:
         content:
           application/json:
             schema:
-              $ref: "#/components/schemas/CreateRoleBinding"
+              $ref: "#/components/schemas/CreateProjectRoleBinding"
       responses:
         default:
           $ref: "#/components/responses/Problem"
@@ -147,7 +152,7 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/RoleBinding"
-  /v1/projects/{project}/roleBindings/{binding}:
+  /v1/projects/{project}/rolebindings/{binding}:
     parameters:
       - $ref: "#/components/parameters/Project"
       - $ref: "#/components/parameters/RoleBinding"
@@ -169,7 +174,6 @@ paths:
           $ref: "#/components/responses/Problem"
         "204":
           description: 已删除。
-
   /v1/projects/{project}/backends:
     parameters:
       - $ref: "#/components/parameters/Project"
@@ -361,62 +365,6 @@ paths:
                 $ref: "#/components/schemas/LoadBalancer"
 
 
-  /v1/projects/{project}/loadbalancers/{name}/roleBindings:
-    parameters:
-      - $ref: "#/components/parameters/Project"
-      - $ref: "#/components/parameters/Name"
-    get:
-      operationId: listLoadBalancerRoleBindings
-      responses:
-        default:
-          $ref: "#/components/responses/Problem"
-        "200":
-          description: LoadBalancer 上的全部角色绑定。
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/RoleBindingList"
-    post:
-      operationId: createLoadBalancerRoleBinding
-      description: 同一范围内相同的角色与主体只能绑定一次（409）。
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: "#/components/schemas/CreateRoleBinding"
-      responses:
-        default:
-          $ref: "#/components/responses/Problem"
-        "201":
-          description: 已创建。
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/RoleBinding"
-  /v1/projects/{project}/loadbalancers/{name}/roleBindings/{binding}:
-    parameters:
-      - $ref: "#/components/parameters/Project"
-      - $ref: "#/components/parameters/Name"
-      - $ref: "#/components/parameters/RoleBinding"
-    get:
-      operationId: getLoadBalancerRoleBinding
-      responses:
-        default:
-          $ref: "#/components/responses/Problem"
-        "200":
-          description: 角色绑定。
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/RoleBinding"
-    delete:
-      operationId: deleteLoadBalancerRoleBinding
-      responses:
-        default:
-          $ref: "#/components/responses/Problem"
-        "204":
-          description: 已删除。
 
 components:
   parameters:
@@ -476,19 +424,30 @@ components:
         detail:
           type: string
 
-    CreateRoleBinding:
-      description: |
-        把一个预定义角色授予一个主体，范围由路径决定。可授予的角色：平台为 admin；项目为 view、edit、admin 与
-        service（只能授予 workload）；LoadBalancer 为 view、edit、admin。view ⊂ edit ⊂ admin，项目上的
-        角色同样作用于项目中的对象。绑定不可修改，换角色即删除后重建。
+    CreatePlatformRoleBinding:
+      description: 授予平台级角色，目前只有 admin。
       type: object
       required: [role, subject]
       properties:
         role:
-          type: string
-          pattern: "^[a-z]+$"
+          $ref: "#/components/schemas/Role"
         subject:
           $ref: "#/components/schemas/Subject"
+
+    CreateProjectRoleBinding:
+      description: |
+        把一个预定义角色授予一个主体，范围是项目或项目中的一个对象（target）。省略 target 时角色作用于整个项目
+        及其中的对象：view、edit、admin 与 service（只能授予 workload）；授予对象时可用 view、edit、admin。
+        view ⊂ edit ⊂ admin。绑定不可修改，换角色即删除后重建。
+      type: object
+      required: [role, subject]
+      properties:
+        role:
+          $ref: "#/components/schemas/Role"
+        subject:
+          $ref: "#/components/schemas/Subject"
+        target:
+          $ref: "#/components/schemas/Target"
 
     RoleBinding:
       type: object
@@ -498,9 +457,11 @@ components:
           type: string
           format: uuid
         role:
-          type: string
+          $ref: "#/components/schemas/Role"
         subject:
           $ref: "#/components/schemas/Subject"
+        target:
+          $ref: "#/components/schemas/Target"
         revision:
           type: string
         createdAt:
@@ -517,6 +478,16 @@ components:
             $ref: "#/components/schemas/RoleBinding"
         revision:
           type: string
+
+    Role:
+      type: string
+      pattern: "^[a-z]+$"
+
+    Target:
+      description: 项目中的一个对象，写作 <collection>/<name>，与它在项目下的 URL 路径相同，例如 loadbalancers/web。
+      type: string
+      maxLength: 128
+      pattern: "^[a-z]+/[a-z0-9]([-a-z0-9]*[a-z0-9])?$"
 
     Subject:
       description: |

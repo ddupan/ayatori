@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 	"time"
@@ -17,21 +18,6 @@ import (
 
 const KindRoleBinding = "RoleBinding"
 
-// Scope 是角色绑定的范围：平台、项目或单个对象。
-type Scope struct {
-	kind    scopeKind
-	project string
-	name    string
-}
-
-type scopeKind string
-
-const (
-	platformScope     scopeKind = "platform"
-	projectScope      scopeKind = "project"
-	loadBalancerScope scopeKind = "loadbalancer"
-)
-
 const (
 	adminRole   = "admin"
 	editRole    = "edit"
@@ -39,52 +25,118 @@ const (
 	serviceRole = "service"
 )
 
-// 各范围上可授予的预定义角色。service 只能授予 workload。
-var grantableRoles = map[scopeKind][]string{
-	platformScope:     {adminRole},
-	projectScope:      {adminRole, editRole, viewRole, serviceRole},
-	loadBalancerScope: {adminRole, editRole, viewRole},
+var (
+	platformRoles = []string{adminRole}
+	projectRoles  = []string{adminRole, editRole, viewRole, serviceRole}
+	objectRoles   = []string{adminRole, editRole, viewRole}
+)
+
+// collection 是可以单独授权的一类项目内对象。
+type collection struct {
+	// authzType 是该类对象在授权引擎中的类型名。
+	authzType string
+	exists    func(ctx context.Context, tx pgx.Tx, project, name string, writing bool) error
 }
 
-func PlatformScope() Scope              { return Scope{kind: platformScope} }
-func ProjectScope(project string) Scope { return Scope{kind: projectScope, project: project} }
-func LoadBalancerScope(project, name string) Scope {
-	return Scope{kind: loadBalancerScope, project: project, name: name}
+const loadBalancers = "loadbalancers"
+
+var collections = map[string]collection{
+	loadBalancers: {authzType: "loadbalancer", exists: loadBalancerExists},
+}
+
+// Scope 是角色绑定的范围：平台、项目或项目中的一个对象。
+type Scope struct {
+	project string
+	target  string
+}
+
+func PlatformScope() Scope { return Scope{} }
+
+func ProjectScope(project string) Scope { return Scope{project: project} }
+
+// ObjectScope 是项目中的一个对象，target 写作 <collection>/<name>。
+func ObjectScope(project, target string) (Scope, error) {
+	s := Scope{project: project, target: target}
+	if _, _, ok := s.object(); !ok {
+		var p problems
+		p.addf("target %q: unknown collection; grantable: %s", target, strings.Join(slices.Sorted(maps.Keys(collections)), ", "))
+		return Scope{}, p.err()
+	}
+	return s, nil
+}
+
+func loadBalancerScope(project, name string) Scope {
+	return Scope{project: project, target: loadBalancers + "/" + name}
+}
+
+func (s Scope) object() (collection, string, bool) {
+	kind, name, _ := strings.Cut(s.target, "/")
+	c, ok := collections[kind]
+	return c, name, ok
 }
 
 // String 与授权引擎中的对象 id 相同。
 func (s Scope) String() string {
-	switch s.kind {
-	case platformScope:
+	switch {
+	case s.project == "":
 		return "platform:ayatori"
-	case projectScope:
+	case s.target == "":
 		return "project:" + s.project
 	default:
-		return "loadbalancer:" + s.project + "/" + s.name
+		c, name, _ := s.object()
+		return c.authzType + ":" + s.project + "/" + name
 	}
 }
 
-// exists 确认范围对象存在；writing 时删除中的 LoadBalancer 返回 ErrDeleting。
+func (s Scope) grantable() []string {
+	switch {
+	case s.project == "":
+		return platformRoles
+	case s.target == "":
+		return projectRoles
+	default:
+		return objectRoles
+	}
+}
+
+// exists 确认范围对象存在；writing 时删除中的对象返回 ErrDeleting。
 func (s Scope) exists(ctx context.Context, tx pgx.Tx, writing bool) error {
-	switch s.kind {
-	case platformScope:
+	switch {
+	case s.project == "":
 		return nil
-	case projectScope:
+	case s.target == "":
 		var found bool
 		err := tx.QueryRow(ctx, `SELECT true FROM projects WHERE name = $1`, s.project).Scan(&found)
 		return notFound(err, fmt.Sprintf("project %q", s.project))
 	default:
-		var deleting bool
-		err := tx.QueryRow(ctx, `SELECT deletion_requested_at IS NOT NULL FROM load_balancers
-			WHERE project = $1 AND name = $2`, s.project, s.name).Scan(&deleting)
-		if err != nil {
-			return notFound(err, loadBalancerName(s.project, s.name))
-		}
-		if writing && deleting {
-			return fmt.Errorf("%s: %w", loadBalancerName(s.project, s.name), ErrDeleting)
-		}
+		c, name, _ := s.object()
+		return c.exists(ctx, tx, s.project, name, writing)
+	}
+}
+
+func loadBalancerExists(ctx context.Context, tx pgx.Tx, project, name string, writing bool) error {
+	var deleting bool
+	err := tx.QueryRow(ctx, `SELECT deletion_requested_at IS NOT NULL FROM load_balancers
+		WHERE project = $1 AND name = $2`, project, name).Scan(&deleting)
+	if err != nil {
+		return notFound(err, loadBalancerName(project, name))
+	}
+	if writing && deleting {
+		return fmt.Errorf("%s: %w", loadBalancerName(project, name), ErrDeleting)
+	}
+	return nil
+}
+
+// within 是匹配范围内全部绑定的 SQL 条件与参数：平台只含平台级绑定，项目含其中对象的绑定。
+func (s Scope) within() (string, []any) {
+	return `project IS NOT DISTINCT FROM $1 AND ($2::text IS NULL OR target = $2)`, []any{nullable(s.project), nullable(s.target)}
+}
+
+func nullable(s string) *string {
+	if s == "" {
 		return nil
 	}
+	return &s
 }
 
 func notFound(err error, what string) error {
@@ -97,17 +149,21 @@ func notFound(err error, what string) error {
 // RoleBinding 把一个预定义角色授予一个主体。不可修改：换角色即删除后重建。
 type RoleBinding struct {
 	ID        uuid.UUID      `json:"id"`
-	Scope     string         `json:"scope"`
+	Project   string         `json:"project,omitempty"`
+	Target    string         `json:"target,omitempty"`
 	Role      string         `json:"role"`
 	Subject   string         `json:"subject"`
 	Revision  store.Revision `json:"revision"`
 	CreatedAt time.Time      `json:"createdAt"`
 }
 
+// Scope 是绑定的范围。
+func (b RoleBinding) Scope() Scope { return Scope{project: b.Project, target: b.Target} }
+
 func (s Scope) validate(role, subject string) error {
 	var p problems
-	if !slices.Contains(grantableRoles[s.kind], role) {
-		p.addf("role %q cannot be granted on %s; grantable: %s", role, s.kind, strings.Join(grantableRoles[s.kind], ", "))
+	if grantable := s.grantable(); !slices.Contains(grantable, role) {
+		p.addf("role %q cannot be granted on %s; grantable: %s", role, s, strings.Join(grantable, ", "))
 	}
 	workload, err := parseSubject(subject)
 	switch {
@@ -136,16 +192,16 @@ func parseSubject(subject string) (workload bool, err error) {
 	return false, nil
 }
 
-const roleBindingColumns = `id, scope, role, subject, revision, created_at`
+const roleBindingColumns = `id, coalesce(project, ''), coalesce(target, ''), role, subject, revision, created_at`
 
 func scanRoleBinding(row pgx.CollectableRow) (RoleBinding, error) {
 	var b RoleBinding
-	err := row.Scan(&b.ID, &b.Scope, &b.Role, &b.Subject, &b.Revision, &b.CreatedAt)
+	err := row.Scan(&b.ID, &b.Project, &b.Target, &b.Role, &b.Subject, &b.Revision, &b.CreatedAt)
 	return b, err
 }
 
 func roleBindingName(s Scope, id uuid.UUID) string {
-	return fmt.Sprintf("role binding %s on %s", id, s)
+	return fmt.Sprintf("role binding %s in %s", id, s)
 }
 
 func (s *Store) CreateRoleBinding(ctx context.Context, scope Scope, role, subject string) (RoleBinding, error) {
@@ -157,8 +213,9 @@ func (s *Store) CreateRoleBinding(ctx context.Context, scope Scope, role, subjec
 		if err := scope.exists(ctx, tx, true); err != nil {
 			return err
 		}
-		rows, err := tx.Query(ctx, `INSERT INTO role_bindings (scope, role, subject, revision) VALUES ($1, $2, $3, $4)
-			RETURNING `+roleBindingColumns, scope.String(), role, subject, tx.Revision())
+		rows, err := tx.Query(ctx, `INSERT INTO role_bindings (project, target, role, subject, revision)
+			VALUES ($1, $2, $3, $4, $5) RETURNING `+roleBindingColumns,
+			nullable(scope.project), nullable(scope.target), role, subject, tx.Revision())
 		if err != nil {
 			return err
 		}
@@ -173,13 +230,16 @@ func (s *Store) CreateRoleBinding(ctx context.Context, scope Scope, role, subjec
 	return b, err
 }
 
+// GetRoleBinding 读取 scope 范围内的绑定；项目范围包括授予其中对象的绑定。
 func (s *Store) GetRoleBinding(ctx context.Context, scope Scope, id uuid.UUID) (RoleBinding, error) {
 	var b RoleBinding
 	err := s.db.Read(ctx, func(tx pgx.Tx, _ store.Revision) error {
 		if err := scope.exists(ctx, tx, false); err != nil {
 			return err
 		}
-		rows, err := tx.Query(ctx, `SELECT `+roleBindingColumns+` FROM role_bindings WHERE scope = $1 AND id = $2`, scope.String(), id)
+		cond, args := scope.within()
+		rows, err := tx.Query(ctx, `SELECT `+roleBindingColumns+` FROM role_bindings WHERE `+cond+` AND id = $3`,
+			append(args, id)...)
 		if err != nil {
 			return err
 		}
@@ -189,6 +249,7 @@ func (s *Store) GetRoleBinding(ctx context.Context, scope Scope, id uuid.UUID) (
 	return b, err
 }
 
+// ListRoleBindings 列出 scope 范围内的绑定；项目范围包括授予其中对象的绑定。
 func (s *Store) ListRoleBindings(ctx context.Context, scope Scope) ([]RoleBinding, store.Revision, error) {
 	var items []RoleBinding
 	var revision store.Revision
@@ -196,8 +257,9 @@ func (s *Store) ListRoleBindings(ctx context.Context, scope Scope) ([]RoleBindin
 		if err := scope.exists(ctx, tx, false); err != nil {
 			return err
 		}
-		rows, err := tx.Query(ctx, `SELECT `+roleBindingColumns+` FROM role_bindings WHERE scope = $1
-			ORDER BY role, subject`, scope.String())
+		cond, args := scope.within()
+		rows, err := tx.Query(ctx, `SELECT `+roleBindingColumns+` FROM role_bindings WHERE `+cond+`
+			ORDER BY target NULLS FIRST, role, subject`, args...)
 		if err != nil {
 			return err
 		}
@@ -208,14 +270,15 @@ func (s *Store) ListRoleBindings(ctx context.Context, scope Scope) ([]RoleBindin
 	return items, revision, err
 }
 
-// DeleteRoleBinding 删除绑定；删除中的 LoadBalancer 上同样允许，收回权限不必等对象删完。
+// DeleteRoleBinding 删除 scope 范围内的绑定；对象删除中同样允许，收回权限不必等对象删完。
 func (s *Store) DeleteRoleBinding(ctx context.Context, scope Scope, id uuid.UUID) error {
 	_, err := s.db.Write(ctx, func(tx *store.Tx) error {
 		if err := scope.exists(ctx, tx, false); err != nil {
 			return err
 		}
-		rows, err := tx.Query(ctx, `DELETE FROM role_bindings WHERE scope = $1 AND id = $2 RETURNING `+roleBindingColumns,
-			scope.String(), id)
+		cond, args := scope.within()
+		rows, err := tx.Query(ctx, `DELETE FROM role_bindings WHERE `+cond+` AND id = $3 RETURNING `+roleBindingColumns,
+			append(args, id)...)
 		if err != nil {
 			return err
 		}
@@ -228,9 +291,10 @@ func (s *Store) DeleteRoleBinding(ctx context.Context, scope Scope, id uuid.UUID
 	return err
 }
 
-// dropRoleBindings 在删除范围对象的事务中删除它的全部绑定。
+// dropRoleBindings 在删除范围对象的事务中删除范围内的全部绑定。
 func dropRoleBindings(ctx context.Context, tx *store.Tx, scope Scope) error {
-	rows, err := tx.Query(ctx, `DELETE FROM role_bindings WHERE scope = $1 RETURNING `+roleBindingColumns, scope.String())
+	cond, args := scope.within()
+	rows, err := tx.Query(ctx, `DELETE FROM role_bindings WHERE `+cond+` RETURNING `+roleBindingColumns, args...)
 	if err != nil {
 		return err
 	}

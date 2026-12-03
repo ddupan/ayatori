@@ -175,154 +175,6 @@ func decodeCreateLoadBalancerParams(args [1]string, argsEscaped bool, r *http.Re
 	return params, nil
 }
 
-// CreateLoadBalancerRoleBindingParams is parameters of createLoadBalancerRoleBinding operation.
-type CreateLoadBalancerRoleBindingParams struct {
-	Project Name
-	Name    Name
-}
-
-func unpackCreateLoadBalancerRoleBindingParams(packed middleware.Parameters) (params CreateLoadBalancerRoleBindingParams) {
-	{
-		key := middleware.ParameterKey{
-			Name: "project",
-			In:   "path",
-		}
-		params.Project = packed[key].(Name)
-	}
-	{
-		key := middleware.ParameterKey{
-			Name: "name",
-			In:   "path",
-		}
-		params.Name = packed[key].(Name)
-	}
-	return params
-}
-
-func decodeCreateLoadBalancerRoleBindingParams(args [2]string, argsEscaped bool, r *http.Request) (params CreateLoadBalancerRoleBindingParams, _ error) {
-	// Decode path: project.
-	if err := func() error {
-		param := args[0]
-		if argsEscaped {
-			unescaped, err := url.PathUnescape(args[0])
-			if err != nil {
-				return errors.Wrap(err, "unescape path")
-			}
-			param = unescaped
-		}
-		if len(param) > 0 {
-			d := uri.NewPathDecoder(uri.PathDecoderConfig{
-				Param:   "project",
-				Value:   param,
-				Style:   uri.PathStyleSimple,
-				Explode: false,
-			})
-
-			if err := func() error {
-				var paramsDotProjectVal string
-				if err := func() error {
-					val, err := d.DecodeValue()
-					if err != nil {
-						return err
-					}
-
-					c, err := conv.ToString(val)
-					if err != nil {
-						return err
-					}
-
-					paramsDotProjectVal = c
-					return nil
-				}(); err != nil {
-					return err
-				}
-				params.Project = Name(paramsDotProjectVal)
-				return nil
-			}(); err != nil {
-				return err
-			}
-			if err := func() error {
-				if err := params.Project.Validate(); err != nil {
-					return err
-				}
-				return nil
-			}(); err != nil {
-				return err
-			}
-		} else {
-			return validate.ErrFieldRequired
-		}
-		return nil
-	}(); err != nil {
-		return params, &ogenerrors.DecodeParamError{
-			Name: "project",
-			In:   "path",
-			Err:  err,
-		}
-	}
-	// Decode path: name.
-	if err := func() error {
-		param := args[1]
-		if argsEscaped {
-			unescaped, err := url.PathUnescape(args[1])
-			if err != nil {
-				return errors.Wrap(err, "unescape path")
-			}
-			param = unescaped
-		}
-		if len(param) > 0 {
-			d := uri.NewPathDecoder(uri.PathDecoderConfig{
-				Param:   "name",
-				Value:   param,
-				Style:   uri.PathStyleSimple,
-				Explode: false,
-			})
-
-			if err := func() error {
-				var paramsDotNameVal string
-				if err := func() error {
-					val, err := d.DecodeValue()
-					if err != nil {
-						return err
-					}
-
-					c, err := conv.ToString(val)
-					if err != nil {
-						return err
-					}
-
-					paramsDotNameVal = c
-					return nil
-				}(); err != nil {
-					return err
-				}
-				params.Name = Name(paramsDotNameVal)
-				return nil
-			}(); err != nil {
-				return err
-			}
-			if err := func() error {
-				if err := params.Name.Validate(); err != nil {
-					return err
-				}
-				return nil
-			}(); err != nil {
-				return err
-			}
-		} else {
-			return validate.ErrFieldRequired
-		}
-		return nil
-	}(); err != nil {
-		return params, &ogenerrors.DecodeParamError{
-			Name: "name",
-			In:   "path",
-			Err:  err,
-		}
-	}
-	return params, nil
-}
-
 // CreateProjectRoleBindingParams is parameters of createProjectRoleBinding operation.
 type CreateProjectRoleBindingParams struct {
 	Project Name
@@ -794,207 +646,6 @@ func decodeDeleteLoadBalancerParams(args [2]string, argsEscaped bool, r *http.Re
 	}(); err != nil {
 		return params, &ogenerrors.DecodeParamError{
 			Name: "name",
-			In:   "path",
-			Err:  err,
-		}
-	}
-	return params, nil
-}
-
-// DeleteLoadBalancerRoleBindingParams is parameters of deleteLoadBalancerRoleBinding operation.
-type DeleteLoadBalancerRoleBindingParams struct {
-	Project Name
-	Name    Name
-	Binding uuid.UUID
-}
-
-func unpackDeleteLoadBalancerRoleBindingParams(packed middleware.Parameters) (params DeleteLoadBalancerRoleBindingParams) {
-	{
-		key := middleware.ParameterKey{
-			Name: "project",
-			In:   "path",
-		}
-		params.Project = packed[key].(Name)
-	}
-	{
-		key := middleware.ParameterKey{
-			Name: "name",
-			In:   "path",
-		}
-		params.Name = packed[key].(Name)
-	}
-	{
-		key := middleware.ParameterKey{
-			Name: "binding",
-			In:   "path",
-		}
-		params.Binding = packed[key].(uuid.UUID)
-	}
-	return params
-}
-
-func decodeDeleteLoadBalancerRoleBindingParams(args [3]string, argsEscaped bool, r *http.Request) (params DeleteLoadBalancerRoleBindingParams, _ error) {
-	// Decode path: project.
-	if err := func() error {
-		param := args[0]
-		if argsEscaped {
-			unescaped, err := url.PathUnescape(args[0])
-			if err != nil {
-				return errors.Wrap(err, "unescape path")
-			}
-			param = unescaped
-		}
-		if len(param) > 0 {
-			d := uri.NewPathDecoder(uri.PathDecoderConfig{
-				Param:   "project",
-				Value:   param,
-				Style:   uri.PathStyleSimple,
-				Explode: false,
-			})
-
-			if err := func() error {
-				var paramsDotProjectVal string
-				if err := func() error {
-					val, err := d.DecodeValue()
-					if err != nil {
-						return err
-					}
-
-					c, err := conv.ToString(val)
-					if err != nil {
-						return err
-					}
-
-					paramsDotProjectVal = c
-					return nil
-				}(); err != nil {
-					return err
-				}
-				params.Project = Name(paramsDotProjectVal)
-				return nil
-			}(); err != nil {
-				return err
-			}
-			if err := func() error {
-				if err := params.Project.Validate(); err != nil {
-					return err
-				}
-				return nil
-			}(); err != nil {
-				return err
-			}
-		} else {
-			return validate.ErrFieldRequired
-		}
-		return nil
-	}(); err != nil {
-		return params, &ogenerrors.DecodeParamError{
-			Name: "project",
-			In:   "path",
-			Err:  err,
-		}
-	}
-	// Decode path: name.
-	if err := func() error {
-		param := args[1]
-		if argsEscaped {
-			unescaped, err := url.PathUnescape(args[1])
-			if err != nil {
-				return errors.Wrap(err, "unescape path")
-			}
-			param = unescaped
-		}
-		if len(param) > 0 {
-			d := uri.NewPathDecoder(uri.PathDecoderConfig{
-				Param:   "name",
-				Value:   param,
-				Style:   uri.PathStyleSimple,
-				Explode: false,
-			})
-
-			if err := func() error {
-				var paramsDotNameVal string
-				if err := func() error {
-					val, err := d.DecodeValue()
-					if err != nil {
-						return err
-					}
-
-					c, err := conv.ToString(val)
-					if err != nil {
-						return err
-					}
-
-					paramsDotNameVal = c
-					return nil
-				}(); err != nil {
-					return err
-				}
-				params.Name = Name(paramsDotNameVal)
-				return nil
-			}(); err != nil {
-				return err
-			}
-			if err := func() error {
-				if err := params.Name.Validate(); err != nil {
-					return err
-				}
-				return nil
-			}(); err != nil {
-				return err
-			}
-		} else {
-			return validate.ErrFieldRequired
-		}
-		return nil
-	}(); err != nil {
-		return params, &ogenerrors.DecodeParamError{
-			Name: "name",
-			In:   "path",
-			Err:  err,
-		}
-	}
-	// Decode path: binding.
-	if err := func() error {
-		param := args[2]
-		if argsEscaped {
-			unescaped, err := url.PathUnescape(args[2])
-			if err != nil {
-				return errors.Wrap(err, "unescape path")
-			}
-			param = unescaped
-		}
-		if len(param) > 0 {
-			d := uri.NewPathDecoder(uri.PathDecoderConfig{
-				Param:   "binding",
-				Value:   param,
-				Style:   uri.PathStyleSimple,
-				Explode: false,
-			})
-
-			if err := func() error {
-				val, err := d.DecodeValue()
-				if err != nil {
-					return err
-				}
-
-				c, err := conv.ToUUIDOf[uuid.UUID](val)
-				if err != nil {
-					return err
-				}
-
-				params.Binding = c
-				return nil
-			}(); err != nil {
-				return err
-			}
-		} else {
-			return validate.ErrFieldRequired
-		}
-		return nil
-	}(); err != nil {
-		return params, &ogenerrors.DecodeParamError{
-			Name: "binding",
 			In:   "path",
 			Err:  err,
 		}
@@ -1627,207 +1278,6 @@ func decodeGetLoadBalancerParams(args [2]string, argsEscaped bool, r *http.Reque
 	return params, nil
 }
 
-// GetLoadBalancerRoleBindingParams is parameters of getLoadBalancerRoleBinding operation.
-type GetLoadBalancerRoleBindingParams struct {
-	Project Name
-	Name    Name
-	Binding uuid.UUID
-}
-
-func unpackGetLoadBalancerRoleBindingParams(packed middleware.Parameters) (params GetLoadBalancerRoleBindingParams) {
-	{
-		key := middleware.ParameterKey{
-			Name: "project",
-			In:   "path",
-		}
-		params.Project = packed[key].(Name)
-	}
-	{
-		key := middleware.ParameterKey{
-			Name: "name",
-			In:   "path",
-		}
-		params.Name = packed[key].(Name)
-	}
-	{
-		key := middleware.ParameterKey{
-			Name: "binding",
-			In:   "path",
-		}
-		params.Binding = packed[key].(uuid.UUID)
-	}
-	return params
-}
-
-func decodeGetLoadBalancerRoleBindingParams(args [3]string, argsEscaped bool, r *http.Request) (params GetLoadBalancerRoleBindingParams, _ error) {
-	// Decode path: project.
-	if err := func() error {
-		param := args[0]
-		if argsEscaped {
-			unescaped, err := url.PathUnescape(args[0])
-			if err != nil {
-				return errors.Wrap(err, "unescape path")
-			}
-			param = unescaped
-		}
-		if len(param) > 0 {
-			d := uri.NewPathDecoder(uri.PathDecoderConfig{
-				Param:   "project",
-				Value:   param,
-				Style:   uri.PathStyleSimple,
-				Explode: false,
-			})
-
-			if err := func() error {
-				var paramsDotProjectVal string
-				if err := func() error {
-					val, err := d.DecodeValue()
-					if err != nil {
-						return err
-					}
-
-					c, err := conv.ToString(val)
-					if err != nil {
-						return err
-					}
-
-					paramsDotProjectVal = c
-					return nil
-				}(); err != nil {
-					return err
-				}
-				params.Project = Name(paramsDotProjectVal)
-				return nil
-			}(); err != nil {
-				return err
-			}
-			if err := func() error {
-				if err := params.Project.Validate(); err != nil {
-					return err
-				}
-				return nil
-			}(); err != nil {
-				return err
-			}
-		} else {
-			return validate.ErrFieldRequired
-		}
-		return nil
-	}(); err != nil {
-		return params, &ogenerrors.DecodeParamError{
-			Name: "project",
-			In:   "path",
-			Err:  err,
-		}
-	}
-	// Decode path: name.
-	if err := func() error {
-		param := args[1]
-		if argsEscaped {
-			unescaped, err := url.PathUnescape(args[1])
-			if err != nil {
-				return errors.Wrap(err, "unescape path")
-			}
-			param = unescaped
-		}
-		if len(param) > 0 {
-			d := uri.NewPathDecoder(uri.PathDecoderConfig{
-				Param:   "name",
-				Value:   param,
-				Style:   uri.PathStyleSimple,
-				Explode: false,
-			})
-
-			if err := func() error {
-				var paramsDotNameVal string
-				if err := func() error {
-					val, err := d.DecodeValue()
-					if err != nil {
-						return err
-					}
-
-					c, err := conv.ToString(val)
-					if err != nil {
-						return err
-					}
-
-					paramsDotNameVal = c
-					return nil
-				}(); err != nil {
-					return err
-				}
-				params.Name = Name(paramsDotNameVal)
-				return nil
-			}(); err != nil {
-				return err
-			}
-			if err := func() error {
-				if err := params.Name.Validate(); err != nil {
-					return err
-				}
-				return nil
-			}(); err != nil {
-				return err
-			}
-		} else {
-			return validate.ErrFieldRequired
-		}
-		return nil
-	}(); err != nil {
-		return params, &ogenerrors.DecodeParamError{
-			Name: "name",
-			In:   "path",
-			Err:  err,
-		}
-	}
-	// Decode path: binding.
-	if err := func() error {
-		param := args[2]
-		if argsEscaped {
-			unescaped, err := url.PathUnescape(args[2])
-			if err != nil {
-				return errors.Wrap(err, "unescape path")
-			}
-			param = unescaped
-		}
-		if len(param) > 0 {
-			d := uri.NewPathDecoder(uri.PathDecoderConfig{
-				Param:   "binding",
-				Value:   param,
-				Style:   uri.PathStyleSimple,
-				Explode: false,
-			})
-
-			if err := func() error {
-				val, err := d.DecodeValue()
-				if err != nil {
-					return err
-				}
-
-				c, err := conv.ToUUIDOf[uuid.UUID](val)
-				if err != nil {
-					return err
-				}
-
-				params.Binding = c
-				return nil
-			}(); err != nil {
-				return err
-			}
-		} else {
-			return validate.ErrFieldRequired
-		}
-		return nil
-	}(); err != nil {
-		return params, &ogenerrors.DecodeParamError{
-			Name: "binding",
-			In:   "path",
-			Err:  err,
-		}
-	}
-	return params, nil
-}
-
 // GetPlatformRoleBindingParams is parameters of getPlatformRoleBinding operation.
 type GetPlatformRoleBindingParams struct {
 	Binding uuid.UUID
@@ -2186,154 +1636,6 @@ func decodeListBackendsParams(args [1]string, argsEscaped bool, r *http.Request)
 	return params, nil
 }
 
-// ListLoadBalancerRoleBindingsParams is parameters of listLoadBalancerRoleBindings operation.
-type ListLoadBalancerRoleBindingsParams struct {
-	Project Name
-	Name    Name
-}
-
-func unpackListLoadBalancerRoleBindingsParams(packed middleware.Parameters) (params ListLoadBalancerRoleBindingsParams) {
-	{
-		key := middleware.ParameterKey{
-			Name: "project",
-			In:   "path",
-		}
-		params.Project = packed[key].(Name)
-	}
-	{
-		key := middleware.ParameterKey{
-			Name: "name",
-			In:   "path",
-		}
-		params.Name = packed[key].(Name)
-	}
-	return params
-}
-
-func decodeListLoadBalancerRoleBindingsParams(args [2]string, argsEscaped bool, r *http.Request) (params ListLoadBalancerRoleBindingsParams, _ error) {
-	// Decode path: project.
-	if err := func() error {
-		param := args[0]
-		if argsEscaped {
-			unescaped, err := url.PathUnescape(args[0])
-			if err != nil {
-				return errors.Wrap(err, "unescape path")
-			}
-			param = unescaped
-		}
-		if len(param) > 0 {
-			d := uri.NewPathDecoder(uri.PathDecoderConfig{
-				Param:   "project",
-				Value:   param,
-				Style:   uri.PathStyleSimple,
-				Explode: false,
-			})
-
-			if err := func() error {
-				var paramsDotProjectVal string
-				if err := func() error {
-					val, err := d.DecodeValue()
-					if err != nil {
-						return err
-					}
-
-					c, err := conv.ToString(val)
-					if err != nil {
-						return err
-					}
-
-					paramsDotProjectVal = c
-					return nil
-				}(); err != nil {
-					return err
-				}
-				params.Project = Name(paramsDotProjectVal)
-				return nil
-			}(); err != nil {
-				return err
-			}
-			if err := func() error {
-				if err := params.Project.Validate(); err != nil {
-					return err
-				}
-				return nil
-			}(); err != nil {
-				return err
-			}
-		} else {
-			return validate.ErrFieldRequired
-		}
-		return nil
-	}(); err != nil {
-		return params, &ogenerrors.DecodeParamError{
-			Name: "project",
-			In:   "path",
-			Err:  err,
-		}
-	}
-	// Decode path: name.
-	if err := func() error {
-		param := args[1]
-		if argsEscaped {
-			unescaped, err := url.PathUnescape(args[1])
-			if err != nil {
-				return errors.Wrap(err, "unescape path")
-			}
-			param = unescaped
-		}
-		if len(param) > 0 {
-			d := uri.NewPathDecoder(uri.PathDecoderConfig{
-				Param:   "name",
-				Value:   param,
-				Style:   uri.PathStyleSimple,
-				Explode: false,
-			})
-
-			if err := func() error {
-				var paramsDotNameVal string
-				if err := func() error {
-					val, err := d.DecodeValue()
-					if err != nil {
-						return err
-					}
-
-					c, err := conv.ToString(val)
-					if err != nil {
-						return err
-					}
-
-					paramsDotNameVal = c
-					return nil
-				}(); err != nil {
-					return err
-				}
-				params.Name = Name(paramsDotNameVal)
-				return nil
-			}(); err != nil {
-				return err
-			}
-			if err := func() error {
-				if err := params.Name.Validate(); err != nil {
-					return err
-				}
-				return nil
-			}(); err != nil {
-				return err
-			}
-		} else {
-			return validate.ErrFieldRequired
-		}
-		return nil
-	}(); err != nil {
-		return params, &ogenerrors.DecodeParamError{
-			Name: "name",
-			In:   "path",
-			Err:  err,
-		}
-	}
-	return params, nil
-}
-
 // ListLoadBalancersParams is parameters of listLoadBalancers operation.
 type ListLoadBalancersParams struct {
 	Project Name
@@ -2416,10 +1718,21 @@ func decodeListLoadBalancersParams(args [1]string, argsEscaped bool, r *http.Req
 
 // ListProjectRoleBindingsParams is parameters of listProjectRoleBindings operation.
 type ListProjectRoleBindingsParams struct {
+	// 只列出授予该对象的绑定，例如 loadbalancers/web。.
+	Target  OptTarget `json:",omitempty,omitzero"`
 	Project Name
 }
 
 func unpackListProjectRoleBindingsParams(packed middleware.Parameters) (params ListProjectRoleBindingsParams) {
+	{
+		key := middleware.ParameterKey{
+			Name: "target",
+			In:   "query",
+		}
+		if v, ok := packed[key]; ok {
+			params.Target = v.(OptTarget)
+		}
+	}
 	{
 		key := middleware.ParameterKey{
 			Name: "project",
@@ -2431,6 +1744,70 @@ func unpackListProjectRoleBindingsParams(packed middleware.Parameters) (params L
 }
 
 func decodeListProjectRoleBindingsParams(args [1]string, argsEscaped bool, r *http.Request) (params ListProjectRoleBindingsParams, _ error) {
+	q := uri.NewQueryDecoder(r.URL.Query())
+	// Decode query: target.
+	if err := func() error {
+		cfg := uri.QueryParameterDecodingConfig{
+			Name:    "target",
+			Style:   uri.QueryStyleForm,
+			Explode: true,
+		}
+
+		if err := q.HasParam(cfg); err == nil {
+			if err := q.DecodeParam(cfg, func(d uri.Decoder) error {
+				var paramsDotTargetVal Target
+				if err := func() error {
+					var paramsDotTargetValVal string
+					if err := func() error {
+						val, err := d.DecodeValue()
+						if err != nil {
+							return err
+						}
+
+						c, err := conv.ToString(val)
+						if err != nil {
+							return err
+						}
+
+						paramsDotTargetValVal = c
+						return nil
+					}(); err != nil {
+						return err
+					}
+					paramsDotTargetVal = Target(paramsDotTargetValVal)
+					return nil
+				}(); err != nil {
+					return err
+				}
+				params.Target.SetTo(paramsDotTargetVal)
+				return nil
+			}); err != nil {
+				return err
+			}
+			if err := func() error {
+				if value, ok := params.Target.Get(); ok {
+					if err := func() error {
+						if err := value.Validate(); err != nil {
+							return err
+						}
+						return nil
+					}(); err != nil {
+						return err
+					}
+				}
+				return nil
+			}(); err != nil {
+				return err
+			}
+		}
+		return nil
+	}(); err != nil {
+		return params, &ogenerrors.DecodeParamError{
+			Name: "target",
+			In:   "query",
+			Err:  err,
+		}
+	}
 	// Decode path: project.
 	if err := func() error {
 		param := args[0]

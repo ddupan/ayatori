@@ -199,18 +199,12 @@ type Invoker interface {
 	//
 	// POST /v1/projects/{project}/loadbalancers
 	CreateLoadBalancer(ctx context.Context, request *CreateLoadBalancer, params CreateLoadBalancerParams) (*LoadBalancer, error)
-	// CreateLoadBalancerRoleBinding invokes createLoadBalancerRoleBinding operation.
-	//
-	// 同一范围内相同的角色与主体只能绑定一次（409）。.
-	//
-	// POST /v1/projects/{project}/loadbalancers/{name}/roleBindings
-	CreateLoadBalancerRoleBinding(ctx context.Context, request *CreateRoleBinding, params CreateLoadBalancerRoleBindingParams) (*RoleBinding, error)
 	// CreatePlatformRoleBinding invokes createPlatformRoleBinding operation.
 	//
 	// 同一范围内相同的角色与主体只能绑定一次（409）。.
 	//
-	// POST /v1/roleBindings
-	CreatePlatformRoleBinding(ctx context.Context, request *CreateRoleBinding) (*RoleBinding, error)
+	// POST /v1/platform/rolebindings
+	CreatePlatformRoleBinding(ctx context.Context, request *CreatePlatformRoleBinding) (*RoleBinding, error)
 	// CreateProject invokes createProject operation.
 	//
 	// POST /v1/projects
@@ -219,8 +213,8 @@ type Invoker interface {
 	//
 	// 同一范围内相同的角色与主体只能绑定一次（409）。.
 	//
-	// POST /v1/projects/{project}/roleBindings
-	CreateProjectRoleBinding(ctx context.Context, request *CreateRoleBinding, params CreateProjectRoleBindingParams) (*RoleBinding, error)
+	// POST /v1/projects/{project}/rolebindings
+	CreateProjectRoleBinding(ctx context.Context, request *CreateProjectRoleBinding, params CreateProjectRoleBindingParams) (*RoleBinding, error)
 	// DeleteBackend invokes deleteBackend operation.
 	//
 	// 引用它的端口随后拒绝连接。.
@@ -234,13 +228,9 @@ type Invoker interface {
 	//
 	// DELETE /v1/projects/{project}/loadbalancers/{name}
 	DeleteLoadBalancer(ctx context.Context, params DeleteLoadBalancerParams) (*LoadBalancer, error)
-	// DeleteLoadBalancerRoleBinding invokes deleteLoadBalancerRoleBinding operation.
-	//
-	// DELETE /v1/projects/{project}/loadbalancers/{name}/roleBindings/{binding}
-	DeleteLoadBalancerRoleBinding(ctx context.Context, params DeleteLoadBalancerRoleBindingParams) error
 	// DeletePlatformRoleBinding invokes deletePlatformRoleBinding operation.
 	//
-	// DELETE /v1/roleBindings/{binding}
+	// DELETE /v1/platform/rolebindings/{binding}
 	DeletePlatformRoleBinding(ctx context.Context, params DeletePlatformRoleBindingParams) error
 	// DeleteProject invokes deleteProject operation.
 	//
@@ -250,7 +240,7 @@ type Invoker interface {
 	DeleteProject(ctx context.Context, params DeleteProjectParams) error
 	// DeleteProjectRoleBinding invokes deleteProjectRoleBinding operation.
 	//
-	// DELETE /v1/projects/{project}/roleBindings/{binding}
+	// DELETE /v1/projects/{project}/rolebindings/{binding}
 	DeleteProjectRoleBinding(ctx context.Context, params DeleteProjectRoleBindingParams) error
 	// GetBackend invokes getBackend operation.
 	//
@@ -260,13 +250,9 @@ type Invoker interface {
 	//
 	// GET /v1/projects/{project}/loadbalancers/{name}
 	GetLoadBalancer(ctx context.Context, params GetLoadBalancerParams) (*LoadBalancer, error)
-	// GetLoadBalancerRoleBinding invokes getLoadBalancerRoleBinding operation.
-	//
-	// GET /v1/projects/{project}/loadbalancers/{name}/roleBindings/{binding}
-	GetLoadBalancerRoleBinding(ctx context.Context, params GetLoadBalancerRoleBindingParams) (*RoleBinding, error)
 	// GetPlatformRoleBinding invokes getPlatformRoleBinding operation.
 	//
-	// GET /v1/roleBindings/{binding}
+	// GET /v1/platform/rolebindings/{binding}
 	GetPlatformRoleBinding(ctx context.Context, params GetPlatformRoleBindingParams) (*RoleBinding, error)
 	// GetProject invokes getProject operation.
 	//
@@ -274,27 +260,23 @@ type Invoker interface {
 	GetProject(ctx context.Context, params GetProjectParams) (*Project, error)
 	// GetProjectRoleBinding invokes getProjectRoleBinding operation.
 	//
-	// GET /v1/projects/{project}/roleBindings/{binding}
+	// GET /v1/projects/{project}/rolebindings/{binding}
 	GetProjectRoleBinding(ctx context.Context, params GetProjectRoleBindingParams) (*RoleBinding, error)
 	// ListBackends invokes listBackends operation.
 	//
 	// GET /v1/projects/{project}/backends
 	ListBackends(ctx context.Context, params ListBackendsParams) (*BackendList, error)
-	// ListLoadBalancerRoleBindings invokes listLoadBalancerRoleBindings operation.
-	//
-	// GET /v1/projects/{project}/loadbalancers/{name}/roleBindings
-	ListLoadBalancerRoleBindings(ctx context.Context, params ListLoadBalancerRoleBindingsParams) (*RoleBindingList, error)
 	// ListLoadBalancers invokes listLoadBalancers operation.
 	//
 	// GET /v1/projects/{project}/loadbalancers
 	ListLoadBalancers(ctx context.Context, params ListLoadBalancersParams) (*LoadBalancerList, error)
 	// ListPlatformRoleBindings invokes listPlatformRoleBindings operation.
 	//
-	// GET /v1/roleBindings
+	// GET /v1/platform/rolebindings
 	ListPlatformRoleBindings(ctx context.Context) (*RoleBindingList, error)
 	// ListProjectRoleBindings invokes listProjectRoleBindings operation.
 	//
-	// GET /v1/projects/{project}/roleBindings
+	// GET /v1/projects/{project}/rolebindings
 	ListProjectRoleBindings(ctx context.Context, params ListProjectRoleBindingsParams) (*RoleBindingList, error)
 	// ListProjects invokes listProjects operation.
 	//
@@ -568,148 +550,21 @@ func (c *Client) sendCreateLoadBalancer(ctx context.Context, request *CreateLoad
 	return result, nil
 }
 
-// CreateLoadBalancerRoleBinding invokes createLoadBalancerRoleBinding operation.
-//
-// 同一范围内相同的角色与主体只能绑定一次（409）。.
-//
-// POST /v1/projects/{project}/loadbalancers/{name}/roleBindings
-func (c *Client) CreateLoadBalancerRoleBinding(ctx context.Context, request *CreateRoleBinding, params CreateLoadBalancerRoleBindingParams) (*RoleBinding, error) {
-	res, err := c.sendCreateLoadBalancerRoleBinding(ctx, request, params)
-	return res, err
-}
-
-func (c *Client) sendCreateLoadBalancerRoleBinding(ctx context.Context, request *CreateRoleBinding, params CreateLoadBalancerRoleBindingParams) (res *RoleBinding, err error) {
-	otelAttrs := []attribute.KeyValue{
-		otelogen.OperationID("createLoadBalancerRoleBinding"),
-		semconv.HTTPRequestMethodKey.String("POST"),
-		semconv.URLTemplateKey.String("/v1/projects/{project}/loadbalancers/{name}/roleBindings"),
-	}
-	otelAttrs = append(otelAttrs, c.cfg.Attributes...)
-
-	// Run stopwatch.
-	startTime := time.Now()
-	defer func() {
-		// Use floating point division here for higher precision (instead of Millisecond method).
-		elapsedDuration := time.Since(startTime)
-		c.duration.Record(ctx, float64(elapsedDuration)/float64(time.Millisecond), metric.WithAttributes(otelAttrs...))
-	}()
-
-	// Increment request counter.
-	c.requests.Add(ctx, 1, metric.WithAttributes(otelAttrs...))
-
-	// Start a span for this request.
-	ctx, span := c.cfg.Tracer.Start(ctx, CreateLoadBalancerRoleBindingOperation,
-		trace.WithAttributes(otelAttrs...),
-		clientSpanKind,
-	)
-	// Track stage for error reporting.
-	var stage string
-	defer func() {
-		if err != nil {
-			span.RecordError(err)
-			span.SetStatus(codes.Error, stage)
-			c.errors.Add(ctx, 1, metric.WithAttributes(otelAttrs...))
-		}
-		span.End()
-	}()
-
-	stage = "BuildURL"
-	u := uri.Clone(c.requestURL(ctx))
-	var pathParts [5]string
-	pathParts[0] = "/v1/projects/"
-	{
-		// Encode "project" parameter.
-		e := uri.NewPathEncoder(uri.PathEncoderConfig{
-			Param:   "project",
-			Style:   uri.PathStyleSimple,
-			Explode: false,
-		})
-		if err := func() error {
-			if unwrapped := string(params.Project); true {
-				return e.EncodeValue(conv.StringToString(unwrapped))
-			}
-			return nil
-		}(); err != nil {
-			return res, errors.Wrap(err, "encode path")
-		}
-		encoded, err := e.Result()
-		if err != nil {
-			return res, errors.Wrap(err, "encode path")
-		}
-		pathParts[1] = encoded
-	}
-	pathParts[2] = "/loadbalancers/"
-	{
-		// Encode "name" parameter.
-		e := uri.NewPathEncoder(uri.PathEncoderConfig{
-			Param:   "name",
-			Style:   uri.PathStyleSimple,
-			Explode: false,
-		})
-		if err := func() error {
-			if unwrapped := string(params.Name); true {
-				return e.EncodeValue(conv.StringToString(unwrapped))
-			}
-			return nil
-		}(); err != nil {
-			return res, errors.Wrap(err, "encode path")
-		}
-		encoded, err := e.Result()
-		if err != nil {
-			return res, errors.Wrap(err, "encode path")
-		}
-		pathParts[3] = encoded
-	}
-	pathParts[4] = "/roleBindings"
-	uri.AddPathParts(u, pathParts[:]...)
-
-	stage = "EncodeRequest"
-	r, err := ht.NewRequest(ctx, "POST", u)
-	if err != nil {
-		return res, errors.Wrap(err, "create request")
-	}
-	if err := encodeCreateLoadBalancerRoleBindingRequest(request, r); err != nil {
-		return res, errors.Wrap(err, "encode request")
-	}
-
-	stage = "SendRequest"
-	resp, err := c.cfg.Client.Do(r)
-	if err != nil {
-		return res, errors.Wrap(err, "do request")
-	}
-	body := resp.Body
-	defer func() {
-		// Drain the body to EOF before closing, so the underlying
-		// connection can be reused by the Transport regardless of the
-		// response status code. See https://github.com/ogen-go/ogen/issues/1670.
-		_, _ = io.Copy(io.Discard, body)
-		_ = body.Close()
-	}()
-
-	stage = "DecodeResponse"
-	result, err := decodeCreateLoadBalancerRoleBindingResponse(resp)
-	if err != nil {
-		return res, errors.Wrap(err, "decode response")
-	}
-
-	return result, nil
-}
-
 // CreatePlatformRoleBinding invokes createPlatformRoleBinding operation.
 //
 // 同一范围内相同的角色与主体只能绑定一次（409）。.
 //
-// POST /v1/roleBindings
-func (c *Client) CreatePlatformRoleBinding(ctx context.Context, request *CreateRoleBinding) (*RoleBinding, error) {
+// POST /v1/platform/rolebindings
+func (c *Client) CreatePlatformRoleBinding(ctx context.Context, request *CreatePlatformRoleBinding) (*RoleBinding, error) {
 	res, err := c.sendCreatePlatformRoleBinding(ctx, request)
 	return res, err
 }
 
-func (c *Client) sendCreatePlatformRoleBinding(ctx context.Context, request *CreateRoleBinding) (res *RoleBinding, err error) {
+func (c *Client) sendCreatePlatformRoleBinding(ctx context.Context, request *CreatePlatformRoleBinding) (res *RoleBinding, err error) {
 	otelAttrs := []attribute.KeyValue{
 		otelogen.OperationID("createPlatformRoleBinding"),
 		semconv.HTTPRequestMethodKey.String("POST"),
-		semconv.URLTemplateKey.String("/v1/roleBindings"),
+		semconv.URLTemplateKey.String("/v1/platform/rolebindings"),
 	}
 	otelAttrs = append(otelAttrs, c.cfg.Attributes...)
 
@@ -743,7 +598,7 @@ func (c *Client) sendCreatePlatformRoleBinding(ctx context.Context, request *Cre
 	stage = "BuildURL"
 	u := uri.Clone(c.requestURL(ctx))
 	var pathParts [1]string
-	pathParts[0] = "/v1/roleBindings"
+	pathParts[0] = "/v1/platform/rolebindings"
 	uri.AddPathParts(u, pathParts[:]...)
 
 	stage = "EncodeRequest"
@@ -863,17 +718,17 @@ func (c *Client) sendCreateProject(ctx context.Context, request *CreateProject) 
 //
 // 同一范围内相同的角色与主体只能绑定一次（409）。.
 //
-// POST /v1/projects/{project}/roleBindings
-func (c *Client) CreateProjectRoleBinding(ctx context.Context, request *CreateRoleBinding, params CreateProjectRoleBindingParams) (*RoleBinding, error) {
+// POST /v1/projects/{project}/rolebindings
+func (c *Client) CreateProjectRoleBinding(ctx context.Context, request *CreateProjectRoleBinding, params CreateProjectRoleBindingParams) (*RoleBinding, error) {
 	res, err := c.sendCreateProjectRoleBinding(ctx, request, params)
 	return res, err
 }
 
-func (c *Client) sendCreateProjectRoleBinding(ctx context.Context, request *CreateRoleBinding, params CreateProjectRoleBindingParams) (res *RoleBinding, err error) {
+func (c *Client) sendCreateProjectRoleBinding(ctx context.Context, request *CreateProjectRoleBinding, params CreateProjectRoleBindingParams) (res *RoleBinding, err error) {
 	otelAttrs := []attribute.KeyValue{
 		otelogen.OperationID("createProjectRoleBinding"),
 		semconv.HTTPRequestMethodKey.String("POST"),
-		semconv.URLTemplateKey.String("/v1/projects/{project}/roleBindings"),
+		semconv.URLTemplateKey.String("/v1/projects/{project}/rolebindings"),
 	}
 	otelAttrs = append(otelAttrs, c.cfg.Attributes...)
 
@@ -929,7 +784,7 @@ func (c *Client) sendCreateProjectRoleBinding(ctx context.Context, request *Crea
 		}
 		pathParts[1] = encoded
 	}
-	pathParts[2] = "/roleBindings"
+	pathParts[2] = "/rolebindings"
 	uri.AddPathParts(u, pathParts[:]...)
 
 	stage = "EncodeRequest"
@@ -1245,149 +1100,9 @@ func (c *Client) sendDeleteLoadBalancer(ctx context.Context, params DeleteLoadBa
 	return result, nil
 }
 
-// DeleteLoadBalancerRoleBinding invokes deleteLoadBalancerRoleBinding operation.
-//
-// DELETE /v1/projects/{project}/loadbalancers/{name}/roleBindings/{binding}
-func (c *Client) DeleteLoadBalancerRoleBinding(ctx context.Context, params DeleteLoadBalancerRoleBindingParams) error {
-	_, err := c.sendDeleteLoadBalancerRoleBinding(ctx, params)
-	return err
-}
-
-func (c *Client) sendDeleteLoadBalancerRoleBinding(ctx context.Context, params DeleteLoadBalancerRoleBindingParams) (res *DeleteLoadBalancerRoleBindingNoContent, err error) {
-	otelAttrs := []attribute.KeyValue{
-		otelogen.OperationID("deleteLoadBalancerRoleBinding"),
-		semconv.HTTPRequestMethodKey.String("DELETE"),
-		semconv.URLTemplateKey.String("/v1/projects/{project}/loadbalancers/{name}/roleBindings/{binding}"),
-	}
-	otelAttrs = append(otelAttrs, c.cfg.Attributes...)
-
-	// Run stopwatch.
-	startTime := time.Now()
-	defer func() {
-		// Use floating point division here for higher precision (instead of Millisecond method).
-		elapsedDuration := time.Since(startTime)
-		c.duration.Record(ctx, float64(elapsedDuration)/float64(time.Millisecond), metric.WithAttributes(otelAttrs...))
-	}()
-
-	// Increment request counter.
-	c.requests.Add(ctx, 1, metric.WithAttributes(otelAttrs...))
-
-	// Start a span for this request.
-	ctx, span := c.cfg.Tracer.Start(ctx, DeleteLoadBalancerRoleBindingOperation,
-		trace.WithAttributes(otelAttrs...),
-		clientSpanKind,
-	)
-	// Track stage for error reporting.
-	var stage string
-	defer func() {
-		if err != nil {
-			span.RecordError(err)
-			span.SetStatus(codes.Error, stage)
-			c.errors.Add(ctx, 1, metric.WithAttributes(otelAttrs...))
-		}
-		span.End()
-	}()
-
-	stage = "BuildURL"
-	u := uri.Clone(c.requestURL(ctx))
-	var pathParts [6]string
-	pathParts[0] = "/v1/projects/"
-	{
-		// Encode "project" parameter.
-		e := uri.NewPathEncoder(uri.PathEncoderConfig{
-			Param:   "project",
-			Style:   uri.PathStyleSimple,
-			Explode: false,
-		})
-		if err := func() error {
-			if unwrapped := string(params.Project); true {
-				return e.EncodeValue(conv.StringToString(unwrapped))
-			}
-			return nil
-		}(); err != nil {
-			return res, errors.Wrap(err, "encode path")
-		}
-		encoded, err := e.Result()
-		if err != nil {
-			return res, errors.Wrap(err, "encode path")
-		}
-		pathParts[1] = encoded
-	}
-	pathParts[2] = "/loadbalancers/"
-	{
-		// Encode "name" parameter.
-		e := uri.NewPathEncoder(uri.PathEncoderConfig{
-			Param:   "name",
-			Style:   uri.PathStyleSimple,
-			Explode: false,
-		})
-		if err := func() error {
-			if unwrapped := string(params.Name); true {
-				return e.EncodeValue(conv.StringToString(unwrapped))
-			}
-			return nil
-		}(); err != nil {
-			return res, errors.Wrap(err, "encode path")
-		}
-		encoded, err := e.Result()
-		if err != nil {
-			return res, errors.Wrap(err, "encode path")
-		}
-		pathParts[3] = encoded
-	}
-	pathParts[4] = "/roleBindings/"
-	{
-		// Encode "binding" parameter.
-		e := uri.NewPathEncoder(uri.PathEncoderConfig{
-			Param:   "binding",
-			Style:   uri.PathStyleSimple,
-			Explode: false,
-		})
-		if err := func() error {
-			return e.EncodeValue(conv.UUIDOfToString(params.Binding))
-		}(); err != nil {
-			return res, errors.Wrap(err, "encode path")
-		}
-		encoded, err := e.Result()
-		if err != nil {
-			return res, errors.Wrap(err, "encode path")
-		}
-		pathParts[5] = encoded
-	}
-	uri.AddPathParts(u, pathParts[:]...)
-
-	stage = "EncodeRequest"
-	r, err := ht.NewRequest(ctx, "DELETE", u)
-	if err != nil {
-		return res, errors.Wrap(err, "create request")
-	}
-
-	stage = "SendRequest"
-	resp, err := c.cfg.Client.Do(r)
-	if err != nil {
-		return res, errors.Wrap(err, "do request")
-	}
-	body := resp.Body
-	defer func() {
-		// Drain the body to EOF before closing, so the underlying
-		// connection can be reused by the Transport regardless of the
-		// response status code. See https://github.com/ogen-go/ogen/issues/1670.
-		_, _ = io.Copy(io.Discard, body)
-		_ = body.Close()
-	}()
-
-	stage = "DecodeResponse"
-	result, err := decodeDeleteLoadBalancerRoleBindingResponse(resp)
-	if err != nil {
-		return res, errors.Wrap(err, "decode response")
-	}
-
-	return result, nil
-}
-
 // DeletePlatformRoleBinding invokes deletePlatformRoleBinding operation.
 //
-// DELETE /v1/roleBindings/{binding}
+// DELETE /v1/platform/rolebindings/{binding}
 func (c *Client) DeletePlatformRoleBinding(ctx context.Context, params DeletePlatformRoleBindingParams) error {
 	_, err := c.sendDeletePlatformRoleBinding(ctx, params)
 	return err
@@ -1397,7 +1112,7 @@ func (c *Client) sendDeletePlatformRoleBinding(ctx context.Context, params Delet
 	otelAttrs := []attribute.KeyValue{
 		otelogen.OperationID("deletePlatformRoleBinding"),
 		semconv.HTTPRequestMethodKey.String("DELETE"),
-		semconv.URLTemplateKey.String("/v1/roleBindings/{binding}"),
+		semconv.URLTemplateKey.String("/v1/platform/rolebindings/{binding}"),
 	}
 	otelAttrs = append(otelAttrs, c.cfg.Attributes...)
 
@@ -1431,7 +1146,7 @@ func (c *Client) sendDeletePlatformRoleBinding(ctx context.Context, params Delet
 	stage = "BuildURL"
 	u := uri.Clone(c.requestURL(ctx))
 	var pathParts [2]string
-	pathParts[0] = "/v1/roleBindings/"
+	pathParts[0] = "/v1/platform/rolebindings/"
 	{
 		// Encode "binding" parameter.
 		e := uri.NewPathEncoder(uri.PathEncoderConfig{
@@ -1601,7 +1316,7 @@ func (c *Client) sendDeleteProject(ctx context.Context, params DeleteProjectPara
 
 // DeleteProjectRoleBinding invokes deleteProjectRoleBinding operation.
 //
-// DELETE /v1/projects/{project}/roleBindings/{binding}
+// DELETE /v1/projects/{project}/rolebindings/{binding}
 func (c *Client) DeleteProjectRoleBinding(ctx context.Context, params DeleteProjectRoleBindingParams) error {
 	_, err := c.sendDeleteProjectRoleBinding(ctx, params)
 	return err
@@ -1611,7 +1326,7 @@ func (c *Client) sendDeleteProjectRoleBinding(ctx context.Context, params Delete
 	otelAttrs := []attribute.KeyValue{
 		otelogen.OperationID("deleteProjectRoleBinding"),
 		semconv.HTTPRequestMethodKey.String("DELETE"),
-		semconv.URLTemplateKey.String("/v1/projects/{project}/roleBindings/{binding}"),
+		semconv.URLTemplateKey.String("/v1/projects/{project}/rolebindings/{binding}"),
 	}
 	otelAttrs = append(otelAttrs, c.cfg.Attributes...)
 
@@ -1667,7 +1382,7 @@ func (c *Client) sendDeleteProjectRoleBinding(ctx context.Context, params Delete
 		}
 		pathParts[1] = encoded
 	}
-	pathParts[2] = "/roleBindings/"
+	pathParts[2] = "/rolebindings/"
 	{
 		// Encode "binding" parameter.
 		e := uri.NewPathEncoder(uri.PathEncoderConfig{
@@ -1959,149 +1674,9 @@ func (c *Client) sendGetLoadBalancer(ctx context.Context, params GetLoadBalancer
 	return result, nil
 }
 
-// GetLoadBalancerRoleBinding invokes getLoadBalancerRoleBinding operation.
-//
-// GET /v1/projects/{project}/loadbalancers/{name}/roleBindings/{binding}
-func (c *Client) GetLoadBalancerRoleBinding(ctx context.Context, params GetLoadBalancerRoleBindingParams) (*RoleBinding, error) {
-	res, err := c.sendGetLoadBalancerRoleBinding(ctx, params)
-	return res, err
-}
-
-func (c *Client) sendGetLoadBalancerRoleBinding(ctx context.Context, params GetLoadBalancerRoleBindingParams) (res *RoleBinding, err error) {
-	otelAttrs := []attribute.KeyValue{
-		otelogen.OperationID("getLoadBalancerRoleBinding"),
-		semconv.HTTPRequestMethodKey.String("GET"),
-		semconv.URLTemplateKey.String("/v1/projects/{project}/loadbalancers/{name}/roleBindings/{binding}"),
-	}
-	otelAttrs = append(otelAttrs, c.cfg.Attributes...)
-
-	// Run stopwatch.
-	startTime := time.Now()
-	defer func() {
-		// Use floating point division here for higher precision (instead of Millisecond method).
-		elapsedDuration := time.Since(startTime)
-		c.duration.Record(ctx, float64(elapsedDuration)/float64(time.Millisecond), metric.WithAttributes(otelAttrs...))
-	}()
-
-	// Increment request counter.
-	c.requests.Add(ctx, 1, metric.WithAttributes(otelAttrs...))
-
-	// Start a span for this request.
-	ctx, span := c.cfg.Tracer.Start(ctx, GetLoadBalancerRoleBindingOperation,
-		trace.WithAttributes(otelAttrs...),
-		clientSpanKind,
-	)
-	// Track stage for error reporting.
-	var stage string
-	defer func() {
-		if err != nil {
-			span.RecordError(err)
-			span.SetStatus(codes.Error, stage)
-			c.errors.Add(ctx, 1, metric.WithAttributes(otelAttrs...))
-		}
-		span.End()
-	}()
-
-	stage = "BuildURL"
-	u := uri.Clone(c.requestURL(ctx))
-	var pathParts [6]string
-	pathParts[0] = "/v1/projects/"
-	{
-		// Encode "project" parameter.
-		e := uri.NewPathEncoder(uri.PathEncoderConfig{
-			Param:   "project",
-			Style:   uri.PathStyleSimple,
-			Explode: false,
-		})
-		if err := func() error {
-			if unwrapped := string(params.Project); true {
-				return e.EncodeValue(conv.StringToString(unwrapped))
-			}
-			return nil
-		}(); err != nil {
-			return res, errors.Wrap(err, "encode path")
-		}
-		encoded, err := e.Result()
-		if err != nil {
-			return res, errors.Wrap(err, "encode path")
-		}
-		pathParts[1] = encoded
-	}
-	pathParts[2] = "/loadbalancers/"
-	{
-		// Encode "name" parameter.
-		e := uri.NewPathEncoder(uri.PathEncoderConfig{
-			Param:   "name",
-			Style:   uri.PathStyleSimple,
-			Explode: false,
-		})
-		if err := func() error {
-			if unwrapped := string(params.Name); true {
-				return e.EncodeValue(conv.StringToString(unwrapped))
-			}
-			return nil
-		}(); err != nil {
-			return res, errors.Wrap(err, "encode path")
-		}
-		encoded, err := e.Result()
-		if err != nil {
-			return res, errors.Wrap(err, "encode path")
-		}
-		pathParts[3] = encoded
-	}
-	pathParts[4] = "/roleBindings/"
-	{
-		// Encode "binding" parameter.
-		e := uri.NewPathEncoder(uri.PathEncoderConfig{
-			Param:   "binding",
-			Style:   uri.PathStyleSimple,
-			Explode: false,
-		})
-		if err := func() error {
-			return e.EncodeValue(conv.UUIDOfToString(params.Binding))
-		}(); err != nil {
-			return res, errors.Wrap(err, "encode path")
-		}
-		encoded, err := e.Result()
-		if err != nil {
-			return res, errors.Wrap(err, "encode path")
-		}
-		pathParts[5] = encoded
-	}
-	uri.AddPathParts(u, pathParts[:]...)
-
-	stage = "EncodeRequest"
-	r, err := ht.NewRequest(ctx, "GET", u)
-	if err != nil {
-		return res, errors.Wrap(err, "create request")
-	}
-
-	stage = "SendRequest"
-	resp, err := c.cfg.Client.Do(r)
-	if err != nil {
-		return res, errors.Wrap(err, "do request")
-	}
-	body := resp.Body
-	defer func() {
-		// Drain the body to EOF before closing, so the underlying
-		// connection can be reused by the Transport regardless of the
-		// response status code. See https://github.com/ogen-go/ogen/issues/1670.
-		_, _ = io.Copy(io.Discard, body)
-		_ = body.Close()
-	}()
-
-	stage = "DecodeResponse"
-	result, err := decodeGetLoadBalancerRoleBindingResponse(resp)
-	if err != nil {
-		return res, errors.Wrap(err, "decode response")
-	}
-
-	return result, nil
-}
-
 // GetPlatformRoleBinding invokes getPlatformRoleBinding operation.
 //
-// GET /v1/roleBindings/{binding}
+// GET /v1/platform/rolebindings/{binding}
 func (c *Client) GetPlatformRoleBinding(ctx context.Context, params GetPlatformRoleBindingParams) (*RoleBinding, error) {
 	res, err := c.sendGetPlatformRoleBinding(ctx, params)
 	return res, err
@@ -2111,7 +1686,7 @@ func (c *Client) sendGetPlatformRoleBinding(ctx context.Context, params GetPlatf
 	otelAttrs := []attribute.KeyValue{
 		otelogen.OperationID("getPlatformRoleBinding"),
 		semconv.HTTPRequestMethodKey.String("GET"),
-		semconv.URLTemplateKey.String("/v1/roleBindings/{binding}"),
+		semconv.URLTemplateKey.String("/v1/platform/rolebindings/{binding}"),
 	}
 	otelAttrs = append(otelAttrs, c.cfg.Attributes...)
 
@@ -2145,7 +1720,7 @@ func (c *Client) sendGetPlatformRoleBinding(ctx context.Context, params GetPlatf
 	stage = "BuildURL"
 	u := uri.Clone(c.requestURL(ctx))
 	var pathParts [2]string
-	pathParts[0] = "/v1/roleBindings/"
+	pathParts[0] = "/v1/platform/rolebindings/"
 	{
 		// Encode "binding" parameter.
 		e := uri.NewPathEncoder(uri.PathEncoderConfig{
@@ -2296,7 +1871,7 @@ func (c *Client) sendGetProject(ctx context.Context, params GetProjectParams) (r
 
 // GetProjectRoleBinding invokes getProjectRoleBinding operation.
 //
-// GET /v1/projects/{project}/roleBindings/{binding}
+// GET /v1/projects/{project}/rolebindings/{binding}
 func (c *Client) GetProjectRoleBinding(ctx context.Context, params GetProjectRoleBindingParams) (*RoleBinding, error) {
 	res, err := c.sendGetProjectRoleBinding(ctx, params)
 	return res, err
@@ -2306,7 +1881,7 @@ func (c *Client) sendGetProjectRoleBinding(ctx context.Context, params GetProjec
 	otelAttrs := []attribute.KeyValue{
 		otelogen.OperationID("getProjectRoleBinding"),
 		semconv.HTTPRequestMethodKey.String("GET"),
-		semconv.URLTemplateKey.String("/v1/projects/{project}/roleBindings/{binding}"),
+		semconv.URLTemplateKey.String("/v1/projects/{project}/rolebindings/{binding}"),
 	}
 	otelAttrs = append(otelAttrs, c.cfg.Attributes...)
 
@@ -2362,7 +1937,7 @@ func (c *Client) sendGetProjectRoleBinding(ctx context.Context, params GetProjec
 		}
 		pathParts[1] = encoded
 	}
-	pathParts[2] = "/roleBindings/"
+	pathParts[2] = "/rolebindings/"
 	{
 		// Encode "binding" parameter.
 		e := uri.NewPathEncoder(uri.PathEncoderConfig{
@@ -2512,128 +2087,6 @@ func (c *Client) sendListBackends(ctx context.Context, params ListBackendsParams
 	return result, nil
 }
 
-// ListLoadBalancerRoleBindings invokes listLoadBalancerRoleBindings operation.
-//
-// GET /v1/projects/{project}/loadbalancers/{name}/roleBindings
-func (c *Client) ListLoadBalancerRoleBindings(ctx context.Context, params ListLoadBalancerRoleBindingsParams) (*RoleBindingList, error) {
-	res, err := c.sendListLoadBalancerRoleBindings(ctx, params)
-	return res, err
-}
-
-func (c *Client) sendListLoadBalancerRoleBindings(ctx context.Context, params ListLoadBalancerRoleBindingsParams) (res *RoleBindingList, err error) {
-	otelAttrs := []attribute.KeyValue{
-		otelogen.OperationID("listLoadBalancerRoleBindings"),
-		semconv.HTTPRequestMethodKey.String("GET"),
-		semconv.URLTemplateKey.String("/v1/projects/{project}/loadbalancers/{name}/roleBindings"),
-	}
-	otelAttrs = append(otelAttrs, c.cfg.Attributes...)
-
-	// Run stopwatch.
-	startTime := time.Now()
-	defer func() {
-		// Use floating point division here for higher precision (instead of Millisecond method).
-		elapsedDuration := time.Since(startTime)
-		c.duration.Record(ctx, float64(elapsedDuration)/float64(time.Millisecond), metric.WithAttributes(otelAttrs...))
-	}()
-
-	// Increment request counter.
-	c.requests.Add(ctx, 1, metric.WithAttributes(otelAttrs...))
-
-	// Start a span for this request.
-	ctx, span := c.cfg.Tracer.Start(ctx, ListLoadBalancerRoleBindingsOperation,
-		trace.WithAttributes(otelAttrs...),
-		clientSpanKind,
-	)
-	// Track stage for error reporting.
-	var stage string
-	defer func() {
-		if err != nil {
-			span.RecordError(err)
-			span.SetStatus(codes.Error, stage)
-			c.errors.Add(ctx, 1, metric.WithAttributes(otelAttrs...))
-		}
-		span.End()
-	}()
-
-	stage = "BuildURL"
-	u := uri.Clone(c.requestURL(ctx))
-	var pathParts [5]string
-	pathParts[0] = "/v1/projects/"
-	{
-		// Encode "project" parameter.
-		e := uri.NewPathEncoder(uri.PathEncoderConfig{
-			Param:   "project",
-			Style:   uri.PathStyleSimple,
-			Explode: false,
-		})
-		if err := func() error {
-			if unwrapped := string(params.Project); true {
-				return e.EncodeValue(conv.StringToString(unwrapped))
-			}
-			return nil
-		}(); err != nil {
-			return res, errors.Wrap(err, "encode path")
-		}
-		encoded, err := e.Result()
-		if err != nil {
-			return res, errors.Wrap(err, "encode path")
-		}
-		pathParts[1] = encoded
-	}
-	pathParts[2] = "/loadbalancers/"
-	{
-		// Encode "name" parameter.
-		e := uri.NewPathEncoder(uri.PathEncoderConfig{
-			Param:   "name",
-			Style:   uri.PathStyleSimple,
-			Explode: false,
-		})
-		if err := func() error {
-			if unwrapped := string(params.Name); true {
-				return e.EncodeValue(conv.StringToString(unwrapped))
-			}
-			return nil
-		}(); err != nil {
-			return res, errors.Wrap(err, "encode path")
-		}
-		encoded, err := e.Result()
-		if err != nil {
-			return res, errors.Wrap(err, "encode path")
-		}
-		pathParts[3] = encoded
-	}
-	pathParts[4] = "/roleBindings"
-	uri.AddPathParts(u, pathParts[:]...)
-
-	stage = "EncodeRequest"
-	r, err := ht.NewRequest(ctx, "GET", u)
-	if err != nil {
-		return res, errors.Wrap(err, "create request")
-	}
-
-	stage = "SendRequest"
-	resp, err := c.cfg.Client.Do(r)
-	if err != nil {
-		return res, errors.Wrap(err, "do request")
-	}
-	body := resp.Body
-	defer func() {
-		// Drain the body to EOF before closing, so the underlying
-		// connection can be reused by the Transport regardless of the
-		// response status code. See https://github.com/ogen-go/ogen/issues/1670.
-		_, _ = io.Copy(io.Discard, body)
-		_ = body.Close()
-	}()
-
-	stage = "DecodeResponse"
-	result, err := decodeListLoadBalancerRoleBindingsResponse(resp)
-	if err != nil {
-		return res, errors.Wrap(err, "decode response")
-	}
-
-	return result, nil
-}
-
 // ListLoadBalancers invokes listLoadBalancers operation.
 //
 // GET /v1/projects/{project}/loadbalancers
@@ -2736,7 +2189,7 @@ func (c *Client) sendListLoadBalancers(ctx context.Context, params ListLoadBalan
 
 // ListPlatformRoleBindings invokes listPlatformRoleBindings operation.
 //
-// GET /v1/roleBindings
+// GET /v1/platform/rolebindings
 func (c *Client) ListPlatformRoleBindings(ctx context.Context) (*RoleBindingList, error) {
 	res, err := c.sendListPlatformRoleBindings(ctx)
 	return res, err
@@ -2746,7 +2199,7 @@ func (c *Client) sendListPlatformRoleBindings(ctx context.Context) (res *RoleBin
 	otelAttrs := []attribute.KeyValue{
 		otelogen.OperationID("listPlatformRoleBindings"),
 		semconv.HTTPRequestMethodKey.String("GET"),
-		semconv.URLTemplateKey.String("/v1/roleBindings"),
+		semconv.URLTemplateKey.String("/v1/platform/rolebindings"),
 	}
 	otelAttrs = append(otelAttrs, c.cfg.Attributes...)
 
@@ -2780,7 +2233,7 @@ func (c *Client) sendListPlatformRoleBindings(ctx context.Context) (res *RoleBin
 	stage = "BuildURL"
 	u := uri.Clone(c.requestURL(ctx))
 	var pathParts [1]string
-	pathParts[0] = "/v1/roleBindings"
+	pathParts[0] = "/v1/platform/rolebindings"
 	uri.AddPathParts(u, pathParts[:]...)
 
 	stage = "EncodeRequest"
@@ -2814,7 +2267,7 @@ func (c *Client) sendListPlatformRoleBindings(ctx context.Context) (res *RoleBin
 
 // ListProjectRoleBindings invokes listProjectRoleBindings operation.
 //
-// GET /v1/projects/{project}/roleBindings
+// GET /v1/projects/{project}/rolebindings
 func (c *Client) ListProjectRoleBindings(ctx context.Context, params ListProjectRoleBindingsParams) (*RoleBindingList, error) {
 	res, err := c.sendListProjectRoleBindings(ctx, params)
 	return res, err
@@ -2824,7 +2277,7 @@ func (c *Client) sendListProjectRoleBindings(ctx context.Context, params ListPro
 	otelAttrs := []attribute.KeyValue{
 		otelogen.OperationID("listProjectRoleBindings"),
 		semconv.HTTPRequestMethodKey.String("GET"),
-		semconv.URLTemplateKey.String("/v1/projects/{project}/roleBindings"),
+		semconv.URLTemplateKey.String("/v1/projects/{project}/rolebindings"),
 	}
 	otelAttrs = append(otelAttrs, c.cfg.Attributes...)
 
@@ -2880,8 +2333,32 @@ func (c *Client) sendListProjectRoleBindings(ctx context.Context, params ListPro
 		}
 		pathParts[1] = encoded
 	}
-	pathParts[2] = "/roleBindings"
+	pathParts[2] = "/rolebindings"
 	uri.AddPathParts(u, pathParts[:]...)
+
+	stage = "EncodeQueryParams"
+	q := uri.NewQueryEncoder()
+	{
+		// Encode "target" parameter.
+		cfg := uri.QueryParameterEncodingConfig{
+			Name:    "target",
+			Style:   uri.QueryStyleForm,
+			Explode: true,
+		}
+
+		if err := q.EncodeParam(cfg, func(e uri.Encoder) error {
+			if val, ok := params.Target.Get(); ok {
+				if unwrapped := string(val); true {
+					return e.EncodeValue(conv.StringToString(unwrapped))
+				}
+				return nil
+			}
+			return nil
+		}); err != nil {
+			return res, errors.Wrap(err, "encode query")
+		}
+	}
+	u.RawQuery = q.Values().Encode()
 
 	stage = "EncodeRequest"
 	r, err := ht.NewRequest(ctx, "GET", u)

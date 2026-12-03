@@ -4,6 +4,8 @@ package server_test
 
 import (
 	"context"
+	"encoding/json"
+	"maps"
 	"net/http"
 	"strings"
 	"testing"
@@ -19,37 +21,68 @@ import (
 const (
 	alice         = "user:0f6c1d2e-alice"
 	cloudProvider = "spiffe://lab.example.test/ns/ayatori/sa/cloud-provider"
+	webTarget     = "loadbalancers/web"
+	viewRole      = "view"
 )
 
-func grant(role, subject string) *api.CreateRoleBinding {
-	return &api.CreateRoleBinding{Role: role, Subject: api.Subject(subject)}
+// bind 在项目 team 中授予角色；target 为空时授予整个项目。
+func bind(t *testing.T, c *testServer, target, role, subject string) (*api.RoleBinding, error) {
+	t.Helper()
+	req := &api.CreateProjectRoleBinding{Role: api.Role(role), Subject: api.Subject(subject)}
+	if target != "" {
+		req.Target = api.NewOptTarget(api.Target(target))
+	}
+	return c.CreateProjectRoleBinding(t.Context(), req, api.CreateProjectRoleBindingParams{Project: team})
 }
 
-func bindInProject(t *testing.T, c *testServer, role, subject string) (*api.RoleBinding, error) {
+func mustBind(t *testing.T, c *testServer, target, role, subject string) *api.RoleBinding {
 	t.Helper()
-	return c.CreateProjectRoleBinding(t.Context(), grant(role, subject), api.CreateProjectRoleBindingParams{Project: team})
-}
-
-func mustBindInProject(t *testing.T, c *testServer, role, subject string) *api.RoleBinding {
-	t.Helper()
-	b, err := bindInProject(t, c, role, subject)
+	b, err := bind(t, c, target, role, subject)
 	if err != nil {
-		t.Fatalf("bind %s to %s: %v", role, subject, err)
+		t.Fatalf("bind %s to %s on %q: %v", role, subject, target, err)
 	}
 	return b
 }
 
-func projectBindings(t *testing.T, c *testServer) []string {
+func listBindings(t *testing.T, c *testServer, target string) ([]string, error) {
 	t.Helper()
-	list, err := c.ListProjectRoleBindings(t.Context(), api.ListProjectRoleBindingsParams{Project: team})
+	params := api.ListProjectRoleBindingsParams{Project: team}
+	if target != "" {
+		params.Target = api.NewOptTarget(api.Target(target))
+	}
+	list, err := c.ListProjectRoleBindings(t.Context(), params)
 	if err != nil {
-		t.Fatal("list:", err)
+		return nil, err
 	}
 	out := make([]string, 0, len(list.Items))
 	for _, b := range list.Items {
-		out = append(out, b.Role+" "+string(b.Subject))
+		out = append(out, strings.TrimSpace(string(b.Target.Or(""))+" "+string(b.Role)+" "+string(b.Subject)))
+	}
+	return out, nil
+}
+
+func projectBindings(t *testing.T, c *testServer, target string) []string {
+	t.Helper()
+	out, err := listBindings(t, c, target)
+	if err != nil {
+		t.Fatal("list:", err)
 	}
 	return out
+}
+
+func post(t *testing.T, c *testServer, path, body string) int {
+	t.Helper()
+	req, err := http.NewRequestWithContext(t.Context(), http.MethodPost, c.url+path, strings.NewReader(body))
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("Content-Type", "application/json")
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = resp.Body.Close()
+	return resp.StatusCode
 }
 
 func TestRoleBindingLifecycle(t *testing.T) {
@@ -58,21 +91,35 @@ func TestRoleBindingLifecycle(t *testing.T) {
 	mustCreateProject(t, c, "other")
 	ctx := t.Context()
 
-	if got := projectBindings(t, c); len(got) != 0 {
+	mustCreateLB(t, c, team, web, "")
+	if got := projectBindings(t, c, ""); len(got) != 0 {
 		t.Fatalf("new project has bindings: %v", got)
 	}
-	view := mustBindInProject(t, c, "view", alice)
-	mustBindInProject(t, c, "edit", "group:ops")
-	mustBindInProject(t, c, "service", cloudProvider)
-	_, err := bindInProject(t, c, "view", alice)
+	view := mustBind(t, c, "", viewRole, alice)
+	mustBind(t, c, "", "edit", "group:ops")
+	mustBind(t, c, "", "service", cloudProvider)
+	onWeb := mustBind(t, c, webTarget, viewRole, alice)
+	_, err := bind(t, c, "", viewRole, alice)
+	wantStatus(t, err, http.StatusConflict)
+	_, err = bind(t, c, webTarget, viewRole, alice)
 	wantStatus(t, err, http.StatusConflict)
 
-	want := []string{"edit group:ops", "service " + cloudProvider, "view " + alice}
-	if got := projectBindings(t, c); strings.Join(got, ",") != strings.Join(want, ",") {
+	// 项目的列表包括授予其中对象的绑定；按 target 过滤只剩该对象的。
+	want := []string{"edit group:ops", "service " + cloudProvider, "view " + alice, webTarget + " view " + alice}
+	if got := projectBindings(t, c, ""); strings.Join(got, ",") != strings.Join(want, ",") {
 		t.Fatalf("bindings: got %v, want %v", got, want)
 	}
+	if got := projectBindings(t, c, webTarget); len(got) != 1 || got[0] != webTarget+" view "+alice {
+		t.Fatalf("bindings on %s: %v", webTarget, got)
+	}
+	_, err = listBindings(t, c, "loadbalancers/missing")
+	wantStatus(t, err, http.StatusNotFound)
+	if got, err := c.GetProjectRoleBinding(ctx, api.GetProjectRoleBindingParams{Project: team, Binding: onWeb.ID}); err != nil ||
+		got.Target.Or("") != webTarget {
+		t.Fatalf("get object binding: %+v %v", got, err)
+	}
 	got, err := c.GetProjectRoleBinding(ctx, api.GetProjectRoleBindingParams{Project: team, Binding: view.ID})
-	if err != nil || got.Role != "view" || string(got.Subject) != alice || got.Revision != view.Revision {
+	if err != nil || got.Role != viewRole || string(got.Subject) != alice || got.Revision != view.Revision {
 		t.Fatalf("get: %+v %v", got, err)
 	}
 	// 绑定只能经它的范围访问。
@@ -86,13 +133,13 @@ func TestRoleBindingLifecycle(t *testing.T) {
 	}
 	err = c.DeleteProjectRoleBinding(ctx, api.DeleteProjectRoleBindingParams{Project: team, Binding: view.ID})
 	wantStatus(t, err, http.StatusNotFound)
-	if got := projectBindings(t, c); len(got) != 2 {
+	if got := projectBindings(t, c, ""); len(got) != 3 {
 		t.Fatalf("after delete: %v", got)
 	}
 	// 删除后可以重新授予同一角色。
-	mustBindInProject(t, c, "view", alice)
+	mustBind(t, c, "", viewRole, alice)
 
-	platform, err := c.CreatePlatformRoleBinding(ctx, grant("admin", "group:platform-admins"))
+	platform, err := c.CreatePlatformRoleBinding(ctx, &api.CreatePlatformRoleBinding{Role: "admin", Subject: "group:platform-admins"})
 	if err != nil {
 		t.Fatal("platform binding:", err)
 	}
@@ -109,90 +156,95 @@ func TestRoleBindingRejectsWhatTheScopeCannotGrant(t *testing.T) {
 	ctx := t.Context()
 
 	for _, tc := range []struct {
-		name string
-		bind func() error
+		name                  string
+		target, role, subject string
 	}{
-		{"unknown role on a project", func() error { _, err := bindInProject(t, c, "owner", alice); return err }},
-		{"service granted to a user", func() error { _, err := bindInProject(t, c, "service", alice); return err }},
-		{"invalid SPIFFE ID", func() error { _, err := bindInProject(t, c, "view", "spiffe://Lab.Example/x"); return err }},
-		{"service on a load balancer", func() error {
-			_, err := c.CreateLoadBalancerRoleBinding(ctx, grant("service", cloudProvider),
-				api.CreateLoadBalancerRoleBindingParams{Project: team, Name: web})
-			return err
-		}},
-		{"view on the platform", func() error {
-			_, err := c.CreatePlatformRoleBinding(ctx, grant("view", alice))
-			return err
-		}},
+		{"unknown role on a project", "", "owner", alice},
+		{"service granted to a user", "", "service", alice},
+		{"invalid SPIFFE ID", "", viewRole, "spiffe://Lab.Example/x"},
+		{"service on a load balancer", webTarget, "service", cloudProvider},
+		{"unknown collection", "backends/b", viewRole, alice},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			wantStatus(t, tc.bind(), http.StatusUnprocessableEntity)
+			_, err := bind(t, c, tc.target, tc.role, tc.subject)
+			wantStatus(t, err, http.StatusUnprocessableEntity)
 		})
 	}
-	if got := projectBindings(t, c); len(got) != 0 {
+	_, err := c.CreatePlatformRoleBinding(ctx, &api.CreatePlatformRoleBinding{Role: viewRole, Subject: alice})
+	wantStatus(t, err, http.StatusUnprocessableEntity)
+	if got := projectBindings(t, c, ""); len(got) != 0 {
 		t.Fatalf("rejected bindings were stored: %v", got)
 	}
 
-	for _, subject := range []string{"user:a:b", "group:", "alice", "user:a b"} {
-		req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.url+"/v1/projects/team/roleBindings",
-			strings.NewReader(`{"role":"view","subject":"`+subject+`"}`))
+	// 契约拒绝的格式（400）。每个请求只把合法请求中的一个字段换掉；合法请求本身被接受。
+	const role, subject, target = "role", "subject", "target"
+	valid := map[string]string{role: viewRole, subject: "group:ops", target: webTarget}
+	request := func(field, value string) string {
+		body := maps.Clone(valid)
+		body[field] = value
+		raw, err := json.Marshal(body)
 		if err != nil {
 			t.Fatal(err)
 		}
-		req.Header.Set("Content-Type", "application/json")
-		resp, err := http.DefaultClient.Do(req)
-		if err != nil {
-			t.Fatal(err)
+		return string(raw)
+	}
+	for _, tc := range []struct{ field, value string }{
+		{subject, "user:a:b"},
+		{subject, "group:"},
+		{subject, "alice"},
+		{subject, "user:a b"},
+		{target, "web"},
+		{target, "loadbalancers/Web"},
+	} {
+		if got := post(t, c, "/v1/projects/team/rolebindings", request(tc.field, tc.value)); got != http.StatusBadRequest {
+			t.Errorf("%s %q: got %d, want 400", tc.field, tc.value, got)
 		}
-		_ = resp.Body.Close()
-		if resp.StatusCode != http.StatusBadRequest {
-			t.Errorf("subject %q: got %d, want 400", subject, resp.StatusCode)
-		}
+	}
+	if got := post(t, c, "/v1/projects/team/rolebindings", request(role, viewRole)); got != http.StatusCreated {
+		t.Errorf("valid request: got %d, want 201", got)
 	}
 }
 
 func TestRoleBindingsLiveAndDieWithTheirScope(t *testing.T) {
 	c := start(t, broker.Options{})
 	ctx := t.Context()
-	lbBindings := api.ListLoadBalancerRoleBindingsParams{Project: team, Name: web}
-	bindLB := func() (*api.RoleBinding, error) {
-		return c.CreateLoadBalancerRoleBinding(ctx, grant("view", alice), api.CreateLoadBalancerRoleBindingParams{Project: team, Name: web})
-	}
 
-	_, err := bindInProject(t, c, "view", alice)
+	_, err := bind(t, c, "", viewRole, alice)
 	wantStatus(t, err, http.StatusNotFound)
-	_, err = c.ListProjectRoleBindings(ctx, api.ListProjectRoleBindingsParams{Project: team})
+	_, err = listBindings(t, c, "")
 	wantStatus(t, err, http.StatusNotFound)
 
 	mustCreateProject(t, c, team)
-	_, err = bindLB()
+	_, err = bind(t, c, webTarget, viewRole, alice)
 	wantStatus(t, err, http.StatusNotFound)
 
 	lb := mustCreateLB(t, c, team, web, "")
-	kept, err := bindLB()
-	if err != nil {
-		t.Fatal("bind on load balancer:", err)
-	}
+	kept := mustBind(t, c, webTarget, viewRole, alice)
+	projectWide := mustBind(t, c, "", viewRole, alice)
 	if _, err := c.DeleteLoadBalancer(ctx, api.DeleteLoadBalancerParams{Project: team, Name: web}); err != nil {
 		t.Fatal("delete:", err)
 	}
-	_, err = c.CreateLoadBalancerRoleBinding(ctx, grant("edit", alice), api.CreateLoadBalancerRoleBindingParams{Project: team, Name: web})
+	_, err = bind(t, c, webTarget, "edit", alice)
 	wantStatus(t, err, http.StatusConflict)
-	if list, err := c.ListLoadBalancerRoleBindings(ctx, lbBindings); err != nil || len(list.Items) != 1 {
-		t.Fatalf("bindings of a load balancer being deleted: %+v %v", list, err)
+	if got := projectBindings(t, c, webTarget); len(got) != 1 {
+		t.Fatalf("bindings of a load balancer being deleted: %v", got)
 	}
 
 	if err := c.resources.RemoveLoadBalancer(ctx, team, web, lb.Metadata.UID); err != nil {
 		t.Fatal("remove:", err)
 	}
-	_, err = c.ListLoadBalancerRoleBindings(ctx, lbBindings)
+	_, err = listBindings(t, c, webTarget)
 	wantStatus(t, err, http.StatusNotFound)
-	mustCreateLB(t, c, team, web, "")
-	if list, err := c.ListLoadBalancerRoleBindings(ctx, lbBindings); err != nil || len(list.Items) != 0 {
-		t.Fatalf("recreated load balancer inherited bindings: %+v %v", list, err)
+	_, err = c.GetProjectRoleBinding(ctx, api.GetProjectRoleBindingParams{Project: team, Binding: kept.ID})
+	wantStatus(t, err, http.StatusNotFound)
+	// 移除对象只删除授予它的绑定。
+	if got, err := c.GetProjectRoleBinding(ctx, api.GetProjectRoleBindingParams{Project: team, Binding: projectWide.ID}); err != nil {
+		t.Fatalf("project binding after removing a load balancer: %+v %v", got, err)
 	}
-	_, err = c.GetLoadBalancerRoleBinding(ctx, api.GetLoadBalancerRoleBindingParams{Project: team, Name: web, Binding: kept.ID})
-	wantStatus(t, err, http.StatusNotFound)
+	mustCreateLB(t, c, team, web, "")
+	if got := projectBindings(t, c, webTarget); len(got) != 0 {
+		t.Fatalf("recreated load balancer inherited bindings: %v", got)
+	}
 }
 
 func TestRoleBindingChangesAreRecorded(t *testing.T) {
@@ -209,11 +261,11 @@ func TestRoleBindingChangesAreRecorded(t *testing.T) {
 	}
 	defer sub.Close()
 
-	first := mustBindInProject(t, c, "view", alice)
+	first := mustBind(t, c, "", viewRole, alice)
 	if err := c.DeleteProjectRoleBinding(ctx, api.DeleteProjectRoleBindingParams{Project: team, Binding: first.ID}); err != nil {
 		t.Fatal(err)
 	}
-	second := mustBindInProject(t, c, "edit", alice)
+	second := mustBind(t, c, "", "edit", alice)
 	if err := c.DeleteProject(ctx, api.DeleteProjectParams{Project: team}); err != nil {
 		t.Fatal(err)
 	}

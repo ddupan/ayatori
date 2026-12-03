@@ -382,200 +382,21 @@ func (s *Server) handleCreateLoadBalancerRequest(args [1]string, argsEscaped boo
 	}
 }
 
-// handleCreateLoadBalancerRoleBindingRequest handles createLoadBalancerRoleBinding operation.
-//
-// 同一范围内相同的角色与主体只能绑定一次（409）。.
-//
-// POST /v1/projects/{project}/loadbalancers/{name}/roleBindings
-func (s *Server) handleCreateLoadBalancerRoleBindingRequest(args [2]string, argsEscaped bool, w http.ResponseWriter, r *http.Request) {
-	// Set the matched route, so that instrumentation like otelhttp can use it
-	// as http.route.
-	r.Pattern = "/v1/projects/{project}/loadbalancers/{name}/roleBindings"
-	statusWriter := &codeRecorder{ResponseWriter: w}
-	w = statusWriter
-	otelAttrs := []attribute.KeyValue{
-		otelogen.OperationID("createLoadBalancerRoleBinding"),
-		semconv.HTTPRequestMethodKey.String("POST"),
-		semconv.HTTPRouteKey.String("/v1/projects/{project}/loadbalancers/{name}/roleBindings"),
-	}
-	// Add attributes from config.
-	otelAttrs = append(otelAttrs, s.cfg.Attributes...)
-
-	// Start a span for this request.
-	ctx, span := s.cfg.Tracer.Start(r.Context(), CreateLoadBalancerRoleBindingOperation,
-		trace.WithAttributes(otelAttrs...),
-		serverSpanKind,
-	)
-	defer span.End()
-
-	// Add Labeler to context.
-	labeler := &Labeler{attrs: otelAttrs}
-	ctx = contextWithLabeler(ctx, labeler)
-
-	// Run stopwatch.
-	startTime := time.Now()
-	defer func() {
-		elapsedDuration := time.Since(startTime)
-
-		attrSet := labeler.AttributeSet()
-		attrs := attrSet.ToSlice()
-		code := statusWriter.status
-		if code != 0 {
-			codeAttr := semconv.HTTPResponseStatusCode(code)
-			attrs = append(attrs, codeAttr)
-			span.SetAttributes(attrs...)
-		}
-		attrOpt := metric.WithAttributes(attrs...)
-
-		// Increment request counter.
-		s.requests.Add(ctx, 1, attrOpt)
-
-		// Use floating point division here for higher precision (instead of Millisecond method).
-		s.duration.Record(ctx, float64(elapsedDuration)/float64(time.Millisecond), attrOpt)
-	}()
-
-	var (
-		recordError = func(stage string, err error) {
-			span.RecordError(err)
-
-			// https://opentelemetry.io/docs/specs/semconv/http/http-spans/#status
-			// Span Status MUST be left unset if HTTP status code was in the 1xx, 2xx or 3xx ranges,
-			// unless there was another error (e.g., network error receiving the response body; or 3xx codes with
-			// max redirects exceeded), in which case status MUST be set to Error.
-			code := statusWriter.status
-			if code < 100 || code >= 500 {
-				span.SetStatus(codes.Error, stage)
-			}
-
-			attrSet := labeler.AttributeSet()
-			attrs := attrSet.ToSlice()
-			if code != 0 {
-				attrs = append(attrs, semconv.HTTPResponseStatusCode(code))
-			}
-
-			s.errors.Add(ctx, 1, metric.WithAttributes(attrs...))
-		}
-		err          error
-		opErrContext = ogenerrors.OperationContext{
-			Name: CreateLoadBalancerRoleBindingOperation,
-			ID:   "createLoadBalancerRoleBinding",
-		}
-	)
-	params, err := decodeCreateLoadBalancerRoleBindingParams(args, argsEscaped, r)
-	if err != nil {
-		err = &ogenerrors.DecodeParamsError{
-			OperationContext: opErrContext,
-			Err:              err,
-		}
-		if encodeErr := encodeErrorResponse(s.h.NewError(ctx, err), w, span); encodeErr != nil {
-			defer recordError("DecodeParams", err)
-		}
-		return
-	}
-
-	var rawBody []byte
-	request, rawBody, close, err := s.decodeCreateLoadBalancerRoleBindingRequest(r)
-	if err != nil {
-		err = &ogenerrors.DecodeRequestError{
-			OperationContext: opErrContext,
-			Err:              err,
-		}
-		if encodeErr := encodeErrorResponse(s.h.NewError(ctx, err), w, span); encodeErr != nil {
-			defer recordError("DecodeRequest", err)
-		}
-		return
-	}
-	defer func() {
-		if err := close(); err != nil {
-			recordError("CloseRequest", err)
-		}
-	}()
-
-	var response *RoleBinding
-	if m := s.cfg.Middleware; m != nil {
-		mreq := middleware.Request{
-			Context:          ctx,
-			OperationName:    CreateLoadBalancerRoleBindingOperation,
-			OperationSummary: "",
-			OperationID:      "createLoadBalancerRoleBinding",
-			Body:             request,
-			RawBody:          rawBody,
-			Params: middleware.Parameters{
-				{
-					Name: "project",
-					In:   "path",
-				}: params.Project,
-				{
-					Name: "name",
-					In:   "path",
-				}: params.Name,
-			},
-			ParamsStruct: params,
-			Raw:          r,
-		}
-
-		type (
-			Request  = *CreateRoleBinding
-			Params   = CreateLoadBalancerRoleBindingParams
-			Response = *RoleBinding
-		)
-		response, err = middleware.HookMiddleware[
-			Request,
-			Params,
-			Response,
-		](
-			m,
-			mreq,
-			unpackCreateLoadBalancerRoleBindingParams,
-			func(ctx context.Context, request Request, params Params) (response Response, err error) {
-				response, err = s.h.CreateLoadBalancerRoleBinding(ctx, request, params)
-				return response, err
-			},
-		)
-	} else {
-		response, err = s.h.CreateLoadBalancerRoleBinding(ctx, request, params)
-	}
-	if err != nil {
-		if errRes, ok := errors.Into[*ProblemStatusCode](err); ok {
-			if err := encodeErrorResponse(errRes, w, span); err != nil {
-				defer recordError("Internal", err)
-			}
-			return
-		}
-		if errors.Is(err, ht.ErrNotImplemented) {
-			s.cfg.ErrorHandler(ctx, w, r, err)
-			return
-		}
-		if err := encodeErrorResponse(s.h.NewError(ctx, err), w, span); err != nil {
-			defer recordError("Internal", err)
-		}
-		return
-	}
-
-	if err := encodeCreateLoadBalancerRoleBindingResponse(response, w, span); err != nil {
-		defer recordError("EncodeResponse", err)
-		if !errors.Is(err, ht.ErrInternalServerErrorResponse) {
-			s.cfg.ErrorHandler(ctx, w, r, err)
-		}
-		return
-	}
-}
-
 // handleCreatePlatformRoleBindingRequest handles createPlatformRoleBinding operation.
 //
 // 同一范围内相同的角色与主体只能绑定一次（409）。.
 //
-// POST /v1/roleBindings
+// POST /v1/platform/rolebindings
 func (s *Server) handleCreatePlatformRoleBindingRequest(args [0]string, argsEscaped bool, w http.ResponseWriter, r *http.Request) {
 	// Set the matched route, so that instrumentation like otelhttp can use it
 	// as http.route.
-	r.Pattern = "/v1/roleBindings"
+	r.Pattern = "/v1/platform/rolebindings"
 	statusWriter := &codeRecorder{ResponseWriter: w}
 	w = statusWriter
 	otelAttrs := []attribute.KeyValue{
 		otelogen.OperationID("createPlatformRoleBinding"),
 		semconv.HTTPRequestMethodKey.String("POST"),
-		semconv.HTTPRouteKey.String("/v1/roleBindings"),
+		semconv.HTTPRouteKey.String("/v1/platform/rolebindings"),
 	}
 	// Add attributes from config.
 	otelAttrs = append(otelAttrs, s.cfg.Attributes...)
@@ -674,7 +495,7 @@ func (s *Server) handleCreatePlatformRoleBindingRequest(args [0]string, argsEsca
 		}
 
 		type (
-			Request  = *CreateRoleBinding
+			Request  = *CreatePlatformRoleBinding
 			Params   = struct{}
 			Response = *RoleBinding
 		)
@@ -881,17 +702,17 @@ func (s *Server) handleCreateProjectRequest(args [0]string, argsEscaped bool, w 
 //
 // 同一范围内相同的角色与主体只能绑定一次（409）。.
 //
-// POST /v1/projects/{project}/roleBindings
+// POST /v1/projects/{project}/rolebindings
 func (s *Server) handleCreateProjectRoleBindingRequest(args [1]string, argsEscaped bool, w http.ResponseWriter, r *http.Request) {
 	// Set the matched route, so that instrumentation like otelhttp can use it
 	// as http.route.
-	r.Pattern = "/v1/projects/{project}/roleBindings"
+	r.Pattern = "/v1/projects/{project}/rolebindings"
 	statusWriter := &codeRecorder{ResponseWriter: w}
 	w = statusWriter
 	otelAttrs := []attribute.KeyValue{
 		otelogen.OperationID("createProjectRoleBinding"),
 		semconv.HTTPRequestMethodKey.String("POST"),
-		semconv.HTTPRouteKey.String("/v1/projects/{project}/roleBindings"),
+		semconv.HTTPRouteKey.String("/v1/projects/{project}/rolebindings"),
 	}
 	// Add attributes from config.
 	otelAttrs = append(otelAttrs, s.cfg.Attributes...)
@@ -1006,7 +827,7 @@ func (s *Server) handleCreateProjectRoleBindingRequest(args [1]string, argsEscap
 		}
 
 		type (
-			Request  = *CreateRoleBinding
+			Request  = *CreateProjectRoleBinding
 			Params   = CreateProjectRoleBindingParams
 			Response = *RoleBinding
 		)
@@ -1387,184 +1208,19 @@ func (s *Server) handleDeleteLoadBalancerRequest(args [2]string, argsEscaped boo
 	}
 }
 
-// handleDeleteLoadBalancerRoleBindingRequest handles deleteLoadBalancerRoleBinding operation.
-//
-// DELETE /v1/projects/{project}/loadbalancers/{name}/roleBindings/{binding}
-func (s *Server) handleDeleteLoadBalancerRoleBindingRequest(args [3]string, argsEscaped bool, w http.ResponseWriter, r *http.Request) {
-	// Set the matched route, so that instrumentation like otelhttp can use it
-	// as http.route.
-	r.Pattern = "/v1/projects/{project}/loadbalancers/{name}/roleBindings/{binding}"
-	statusWriter := &codeRecorder{ResponseWriter: w}
-	w = statusWriter
-	otelAttrs := []attribute.KeyValue{
-		otelogen.OperationID("deleteLoadBalancerRoleBinding"),
-		semconv.HTTPRequestMethodKey.String("DELETE"),
-		semconv.HTTPRouteKey.String("/v1/projects/{project}/loadbalancers/{name}/roleBindings/{binding}"),
-	}
-	// Add attributes from config.
-	otelAttrs = append(otelAttrs, s.cfg.Attributes...)
-
-	// Start a span for this request.
-	ctx, span := s.cfg.Tracer.Start(r.Context(), DeleteLoadBalancerRoleBindingOperation,
-		trace.WithAttributes(otelAttrs...),
-		serverSpanKind,
-	)
-	defer span.End()
-
-	// Add Labeler to context.
-	labeler := &Labeler{attrs: otelAttrs}
-	ctx = contextWithLabeler(ctx, labeler)
-
-	// Run stopwatch.
-	startTime := time.Now()
-	defer func() {
-		elapsedDuration := time.Since(startTime)
-
-		attrSet := labeler.AttributeSet()
-		attrs := attrSet.ToSlice()
-		code := statusWriter.status
-		if code != 0 {
-			codeAttr := semconv.HTTPResponseStatusCode(code)
-			attrs = append(attrs, codeAttr)
-			span.SetAttributes(attrs...)
-		}
-		attrOpt := metric.WithAttributes(attrs...)
-
-		// Increment request counter.
-		s.requests.Add(ctx, 1, attrOpt)
-
-		// Use floating point division here for higher precision (instead of Millisecond method).
-		s.duration.Record(ctx, float64(elapsedDuration)/float64(time.Millisecond), attrOpt)
-	}()
-
-	var (
-		recordError = func(stage string, err error) {
-			span.RecordError(err)
-
-			// https://opentelemetry.io/docs/specs/semconv/http/http-spans/#status
-			// Span Status MUST be left unset if HTTP status code was in the 1xx, 2xx or 3xx ranges,
-			// unless there was another error (e.g., network error receiving the response body; or 3xx codes with
-			// max redirects exceeded), in which case status MUST be set to Error.
-			code := statusWriter.status
-			if code < 100 || code >= 500 {
-				span.SetStatus(codes.Error, stage)
-			}
-
-			attrSet := labeler.AttributeSet()
-			attrs := attrSet.ToSlice()
-			if code != 0 {
-				attrs = append(attrs, semconv.HTTPResponseStatusCode(code))
-			}
-
-			s.errors.Add(ctx, 1, metric.WithAttributes(attrs...))
-		}
-		err          error
-		opErrContext = ogenerrors.OperationContext{
-			Name: DeleteLoadBalancerRoleBindingOperation,
-			ID:   "deleteLoadBalancerRoleBinding",
-		}
-	)
-	params, err := decodeDeleteLoadBalancerRoleBindingParams(args, argsEscaped, r)
-	if err != nil {
-		err = &ogenerrors.DecodeParamsError{
-			OperationContext: opErrContext,
-			Err:              err,
-		}
-		if encodeErr := encodeErrorResponse(s.h.NewError(ctx, err), w, span); encodeErr != nil {
-			defer recordError("DecodeParams", err)
-		}
-		return
-	}
-
-	var rawBody []byte
-
-	var response *DeleteLoadBalancerRoleBindingNoContent
-	if m := s.cfg.Middleware; m != nil {
-		mreq := middleware.Request{
-			Context:          ctx,
-			OperationName:    DeleteLoadBalancerRoleBindingOperation,
-			OperationSummary: "",
-			OperationID:      "deleteLoadBalancerRoleBinding",
-			Body:             nil,
-			RawBody:          rawBody,
-			Params: middleware.Parameters{
-				{
-					Name: "project",
-					In:   "path",
-				}: params.Project,
-				{
-					Name: "name",
-					In:   "path",
-				}: params.Name,
-				{
-					Name: "binding",
-					In:   "path",
-				}: params.Binding,
-			},
-			ParamsStruct: params,
-			Raw:          r,
-		}
-
-		type (
-			Request  = struct{}
-			Params   = DeleteLoadBalancerRoleBindingParams
-			Response = *DeleteLoadBalancerRoleBindingNoContent
-		)
-		response, err = middleware.HookMiddleware[
-			Request,
-			Params,
-			Response,
-		](
-			m,
-			mreq,
-			unpackDeleteLoadBalancerRoleBindingParams,
-			func(ctx context.Context, request Request, params Params) (response Response, err error) {
-				err = s.h.DeleteLoadBalancerRoleBinding(ctx, params)
-				return response, err
-			},
-		)
-	} else {
-		err = s.h.DeleteLoadBalancerRoleBinding(ctx, params)
-	}
-	if err != nil {
-		if errRes, ok := errors.Into[*ProblemStatusCode](err); ok {
-			if err := encodeErrorResponse(errRes, w, span); err != nil {
-				defer recordError("Internal", err)
-			}
-			return
-		}
-		if errors.Is(err, ht.ErrNotImplemented) {
-			s.cfg.ErrorHandler(ctx, w, r, err)
-			return
-		}
-		if err := encodeErrorResponse(s.h.NewError(ctx, err), w, span); err != nil {
-			defer recordError("Internal", err)
-		}
-		return
-	}
-
-	if err := encodeDeleteLoadBalancerRoleBindingResponse(response, w, span); err != nil {
-		defer recordError("EncodeResponse", err)
-		if !errors.Is(err, ht.ErrInternalServerErrorResponse) {
-			s.cfg.ErrorHandler(ctx, w, r, err)
-		}
-		return
-	}
-}
-
 // handleDeletePlatformRoleBindingRequest handles deletePlatformRoleBinding operation.
 //
-// DELETE /v1/roleBindings/{binding}
+// DELETE /v1/platform/rolebindings/{binding}
 func (s *Server) handleDeletePlatformRoleBindingRequest(args [1]string, argsEscaped bool, w http.ResponseWriter, r *http.Request) {
 	// Set the matched route, so that instrumentation like otelhttp can use it
 	// as http.route.
-	r.Pattern = "/v1/roleBindings/{binding}"
+	r.Pattern = "/v1/platform/rolebindings/{binding}"
 	statusWriter := &codeRecorder{ResponseWriter: w}
 	w = statusWriter
 	otelAttrs := []attribute.KeyValue{
 		otelogen.OperationID("deletePlatformRoleBinding"),
 		semconv.HTTPRequestMethodKey.String("DELETE"),
-		semconv.HTTPRouteKey.String("/v1/roleBindings/{binding}"),
+		semconv.HTTPRouteKey.String("/v1/platform/rolebindings/{binding}"),
 	}
 	// Add attributes from config.
 	otelAttrs = append(otelAttrs, s.cfg.Attributes...)
@@ -1874,17 +1530,17 @@ func (s *Server) handleDeleteProjectRequest(args [1]string, argsEscaped bool, w 
 
 // handleDeleteProjectRoleBindingRequest handles deleteProjectRoleBinding operation.
 //
-// DELETE /v1/projects/{project}/roleBindings/{binding}
+// DELETE /v1/projects/{project}/rolebindings/{binding}
 func (s *Server) handleDeleteProjectRoleBindingRequest(args [2]string, argsEscaped bool, w http.ResponseWriter, r *http.Request) {
 	// Set the matched route, so that instrumentation like otelhttp can use it
 	// as http.route.
-	r.Pattern = "/v1/projects/{project}/roleBindings/{binding}"
+	r.Pattern = "/v1/projects/{project}/rolebindings/{binding}"
 	statusWriter := &codeRecorder{ResponseWriter: w}
 	w = statusWriter
 	otelAttrs := []attribute.KeyValue{
 		otelogen.OperationID("deleteProjectRoleBinding"),
 		semconv.HTTPRequestMethodKey.String("DELETE"),
-		semconv.HTTPRouteKey.String("/v1/projects/{project}/roleBindings/{binding}"),
+		semconv.HTTPRouteKey.String("/v1/projects/{project}/rolebindings/{binding}"),
 	}
 	// Add attributes from config.
 	otelAttrs = append(otelAttrs, s.cfg.Attributes...)
@@ -2355,184 +2011,19 @@ func (s *Server) handleGetLoadBalancerRequest(args [2]string, argsEscaped bool, 
 	}
 }
 
-// handleGetLoadBalancerRoleBindingRequest handles getLoadBalancerRoleBinding operation.
-//
-// GET /v1/projects/{project}/loadbalancers/{name}/roleBindings/{binding}
-func (s *Server) handleGetLoadBalancerRoleBindingRequest(args [3]string, argsEscaped bool, w http.ResponseWriter, r *http.Request) {
-	// Set the matched route, so that instrumentation like otelhttp can use it
-	// as http.route.
-	r.Pattern = "/v1/projects/{project}/loadbalancers/{name}/roleBindings/{binding}"
-	statusWriter := &codeRecorder{ResponseWriter: w}
-	w = statusWriter
-	otelAttrs := []attribute.KeyValue{
-		otelogen.OperationID("getLoadBalancerRoleBinding"),
-		semconv.HTTPRequestMethodKey.String("GET"),
-		semconv.HTTPRouteKey.String("/v1/projects/{project}/loadbalancers/{name}/roleBindings/{binding}"),
-	}
-	// Add attributes from config.
-	otelAttrs = append(otelAttrs, s.cfg.Attributes...)
-
-	// Start a span for this request.
-	ctx, span := s.cfg.Tracer.Start(r.Context(), GetLoadBalancerRoleBindingOperation,
-		trace.WithAttributes(otelAttrs...),
-		serverSpanKind,
-	)
-	defer span.End()
-
-	// Add Labeler to context.
-	labeler := &Labeler{attrs: otelAttrs}
-	ctx = contextWithLabeler(ctx, labeler)
-
-	// Run stopwatch.
-	startTime := time.Now()
-	defer func() {
-		elapsedDuration := time.Since(startTime)
-
-		attrSet := labeler.AttributeSet()
-		attrs := attrSet.ToSlice()
-		code := statusWriter.status
-		if code != 0 {
-			codeAttr := semconv.HTTPResponseStatusCode(code)
-			attrs = append(attrs, codeAttr)
-			span.SetAttributes(attrs...)
-		}
-		attrOpt := metric.WithAttributes(attrs...)
-
-		// Increment request counter.
-		s.requests.Add(ctx, 1, attrOpt)
-
-		// Use floating point division here for higher precision (instead of Millisecond method).
-		s.duration.Record(ctx, float64(elapsedDuration)/float64(time.Millisecond), attrOpt)
-	}()
-
-	var (
-		recordError = func(stage string, err error) {
-			span.RecordError(err)
-
-			// https://opentelemetry.io/docs/specs/semconv/http/http-spans/#status
-			// Span Status MUST be left unset if HTTP status code was in the 1xx, 2xx or 3xx ranges,
-			// unless there was another error (e.g., network error receiving the response body; or 3xx codes with
-			// max redirects exceeded), in which case status MUST be set to Error.
-			code := statusWriter.status
-			if code < 100 || code >= 500 {
-				span.SetStatus(codes.Error, stage)
-			}
-
-			attrSet := labeler.AttributeSet()
-			attrs := attrSet.ToSlice()
-			if code != 0 {
-				attrs = append(attrs, semconv.HTTPResponseStatusCode(code))
-			}
-
-			s.errors.Add(ctx, 1, metric.WithAttributes(attrs...))
-		}
-		err          error
-		opErrContext = ogenerrors.OperationContext{
-			Name: GetLoadBalancerRoleBindingOperation,
-			ID:   "getLoadBalancerRoleBinding",
-		}
-	)
-	params, err := decodeGetLoadBalancerRoleBindingParams(args, argsEscaped, r)
-	if err != nil {
-		err = &ogenerrors.DecodeParamsError{
-			OperationContext: opErrContext,
-			Err:              err,
-		}
-		if encodeErr := encodeErrorResponse(s.h.NewError(ctx, err), w, span); encodeErr != nil {
-			defer recordError("DecodeParams", err)
-		}
-		return
-	}
-
-	var rawBody []byte
-
-	var response *RoleBinding
-	if m := s.cfg.Middleware; m != nil {
-		mreq := middleware.Request{
-			Context:          ctx,
-			OperationName:    GetLoadBalancerRoleBindingOperation,
-			OperationSummary: "",
-			OperationID:      "getLoadBalancerRoleBinding",
-			Body:             nil,
-			RawBody:          rawBody,
-			Params: middleware.Parameters{
-				{
-					Name: "project",
-					In:   "path",
-				}: params.Project,
-				{
-					Name: "name",
-					In:   "path",
-				}: params.Name,
-				{
-					Name: "binding",
-					In:   "path",
-				}: params.Binding,
-			},
-			ParamsStruct: params,
-			Raw:          r,
-		}
-
-		type (
-			Request  = struct{}
-			Params   = GetLoadBalancerRoleBindingParams
-			Response = *RoleBinding
-		)
-		response, err = middleware.HookMiddleware[
-			Request,
-			Params,
-			Response,
-		](
-			m,
-			mreq,
-			unpackGetLoadBalancerRoleBindingParams,
-			func(ctx context.Context, request Request, params Params) (response Response, err error) {
-				response, err = s.h.GetLoadBalancerRoleBinding(ctx, params)
-				return response, err
-			},
-		)
-	} else {
-		response, err = s.h.GetLoadBalancerRoleBinding(ctx, params)
-	}
-	if err != nil {
-		if errRes, ok := errors.Into[*ProblemStatusCode](err); ok {
-			if err := encodeErrorResponse(errRes, w, span); err != nil {
-				defer recordError("Internal", err)
-			}
-			return
-		}
-		if errors.Is(err, ht.ErrNotImplemented) {
-			s.cfg.ErrorHandler(ctx, w, r, err)
-			return
-		}
-		if err := encodeErrorResponse(s.h.NewError(ctx, err), w, span); err != nil {
-			defer recordError("Internal", err)
-		}
-		return
-	}
-
-	if err := encodeGetLoadBalancerRoleBindingResponse(response, w, span); err != nil {
-		defer recordError("EncodeResponse", err)
-		if !errors.Is(err, ht.ErrInternalServerErrorResponse) {
-			s.cfg.ErrorHandler(ctx, w, r, err)
-		}
-		return
-	}
-}
-
 // handleGetPlatformRoleBindingRequest handles getPlatformRoleBinding operation.
 //
-// GET /v1/roleBindings/{binding}
+// GET /v1/platform/rolebindings/{binding}
 func (s *Server) handleGetPlatformRoleBindingRequest(args [1]string, argsEscaped bool, w http.ResponseWriter, r *http.Request) {
 	// Set the matched route, so that instrumentation like otelhttp can use it
 	// as http.route.
-	r.Pattern = "/v1/roleBindings/{binding}"
+	r.Pattern = "/v1/platform/rolebindings/{binding}"
 	statusWriter := &codeRecorder{ResponseWriter: w}
 	w = statusWriter
 	otelAttrs := []attribute.KeyValue{
 		otelogen.OperationID("getPlatformRoleBinding"),
 		semconv.HTTPRequestMethodKey.String("GET"),
-		semconv.HTTPRouteKey.String("/v1/roleBindings/{binding}"),
+		semconv.HTTPRouteKey.String("/v1/platform/rolebindings/{binding}"),
 	}
 	// Add attributes from config.
 	otelAttrs = append(otelAttrs, s.cfg.Attributes...)
@@ -2836,17 +2327,17 @@ func (s *Server) handleGetProjectRequest(args [1]string, argsEscaped bool, w htt
 
 // handleGetProjectRoleBindingRequest handles getProjectRoleBinding operation.
 //
-// GET /v1/projects/{project}/roleBindings/{binding}
+// GET /v1/projects/{project}/rolebindings/{binding}
 func (s *Server) handleGetProjectRoleBindingRequest(args [2]string, argsEscaped bool, w http.ResponseWriter, r *http.Request) {
 	// Set the matched route, so that instrumentation like otelhttp can use it
 	// as http.route.
-	r.Pattern = "/v1/projects/{project}/roleBindings/{binding}"
+	r.Pattern = "/v1/projects/{project}/rolebindings/{binding}"
 	statusWriter := &codeRecorder{ResponseWriter: w}
 	w = statusWriter
 	otelAttrs := []attribute.KeyValue{
 		otelogen.OperationID("getProjectRoleBinding"),
 		semconv.HTTPRequestMethodKey.String("GET"),
-		semconv.HTTPRouteKey.String("/v1/projects/{project}/roleBindings/{binding}"),
+		semconv.HTTPRouteKey.String("/v1/projects/{project}/rolebindings/{binding}"),
 	}
 	// Add attributes from config.
 	otelAttrs = append(otelAttrs, s.cfg.Attributes...)
@@ -3152,167 +2643,6 @@ func (s *Server) handleListBackendsRequest(args [1]string, argsEscaped bool, w h
 	}
 }
 
-// handleListLoadBalancerRoleBindingsRequest handles listLoadBalancerRoleBindings operation.
-//
-// GET /v1/projects/{project}/loadbalancers/{name}/roleBindings
-func (s *Server) handleListLoadBalancerRoleBindingsRequest(args [2]string, argsEscaped bool, w http.ResponseWriter, r *http.Request) {
-	// Set the matched route, so that instrumentation like otelhttp can use it
-	// as http.route.
-	r.Pattern = "/v1/projects/{project}/loadbalancers/{name}/roleBindings"
-	statusWriter := &codeRecorder{ResponseWriter: w}
-	w = statusWriter
-	otelAttrs := []attribute.KeyValue{
-		otelogen.OperationID("listLoadBalancerRoleBindings"),
-		semconv.HTTPRequestMethodKey.String("GET"),
-		semconv.HTTPRouteKey.String("/v1/projects/{project}/loadbalancers/{name}/roleBindings"),
-	}
-	// Add attributes from config.
-	otelAttrs = append(otelAttrs, s.cfg.Attributes...)
-
-	// Start a span for this request.
-	ctx, span := s.cfg.Tracer.Start(r.Context(), ListLoadBalancerRoleBindingsOperation,
-		trace.WithAttributes(otelAttrs...),
-		serverSpanKind,
-	)
-	defer span.End()
-
-	// Add Labeler to context.
-	labeler := &Labeler{attrs: otelAttrs}
-	ctx = contextWithLabeler(ctx, labeler)
-
-	// Run stopwatch.
-	startTime := time.Now()
-	defer func() {
-		elapsedDuration := time.Since(startTime)
-
-		attrSet := labeler.AttributeSet()
-		attrs := attrSet.ToSlice()
-		code := statusWriter.status
-		if code != 0 {
-			codeAttr := semconv.HTTPResponseStatusCode(code)
-			attrs = append(attrs, codeAttr)
-			span.SetAttributes(attrs...)
-		}
-		attrOpt := metric.WithAttributes(attrs...)
-
-		// Increment request counter.
-		s.requests.Add(ctx, 1, attrOpt)
-
-		// Use floating point division here for higher precision (instead of Millisecond method).
-		s.duration.Record(ctx, float64(elapsedDuration)/float64(time.Millisecond), attrOpt)
-	}()
-
-	var (
-		recordError = func(stage string, err error) {
-			span.RecordError(err)
-
-			// https://opentelemetry.io/docs/specs/semconv/http/http-spans/#status
-			// Span Status MUST be left unset if HTTP status code was in the 1xx, 2xx or 3xx ranges,
-			// unless there was another error (e.g., network error receiving the response body; or 3xx codes with
-			// max redirects exceeded), in which case status MUST be set to Error.
-			code := statusWriter.status
-			if code < 100 || code >= 500 {
-				span.SetStatus(codes.Error, stage)
-			}
-
-			attrSet := labeler.AttributeSet()
-			attrs := attrSet.ToSlice()
-			if code != 0 {
-				attrs = append(attrs, semconv.HTTPResponseStatusCode(code))
-			}
-
-			s.errors.Add(ctx, 1, metric.WithAttributes(attrs...))
-		}
-		err          error
-		opErrContext = ogenerrors.OperationContext{
-			Name: ListLoadBalancerRoleBindingsOperation,
-			ID:   "listLoadBalancerRoleBindings",
-		}
-	)
-	params, err := decodeListLoadBalancerRoleBindingsParams(args, argsEscaped, r)
-	if err != nil {
-		err = &ogenerrors.DecodeParamsError{
-			OperationContext: opErrContext,
-			Err:              err,
-		}
-		if encodeErr := encodeErrorResponse(s.h.NewError(ctx, err), w, span); encodeErr != nil {
-			defer recordError("DecodeParams", err)
-		}
-		return
-	}
-
-	var rawBody []byte
-
-	var response *RoleBindingList
-	if m := s.cfg.Middleware; m != nil {
-		mreq := middleware.Request{
-			Context:          ctx,
-			OperationName:    ListLoadBalancerRoleBindingsOperation,
-			OperationSummary: "",
-			OperationID:      "listLoadBalancerRoleBindings",
-			Body:             nil,
-			RawBody:          rawBody,
-			Params: middleware.Parameters{
-				{
-					Name: "project",
-					In:   "path",
-				}: params.Project,
-				{
-					Name: "name",
-					In:   "path",
-				}: params.Name,
-			},
-			ParamsStruct: params,
-			Raw:          r,
-		}
-
-		type (
-			Request  = struct{}
-			Params   = ListLoadBalancerRoleBindingsParams
-			Response = *RoleBindingList
-		)
-		response, err = middleware.HookMiddleware[
-			Request,
-			Params,
-			Response,
-		](
-			m,
-			mreq,
-			unpackListLoadBalancerRoleBindingsParams,
-			func(ctx context.Context, request Request, params Params) (response Response, err error) {
-				response, err = s.h.ListLoadBalancerRoleBindings(ctx, params)
-				return response, err
-			},
-		)
-	} else {
-		response, err = s.h.ListLoadBalancerRoleBindings(ctx, params)
-	}
-	if err != nil {
-		if errRes, ok := errors.Into[*ProblemStatusCode](err); ok {
-			if err := encodeErrorResponse(errRes, w, span); err != nil {
-				defer recordError("Internal", err)
-			}
-			return
-		}
-		if errors.Is(err, ht.ErrNotImplemented) {
-			s.cfg.ErrorHandler(ctx, w, r, err)
-			return
-		}
-		if err := encodeErrorResponse(s.h.NewError(ctx, err), w, span); err != nil {
-			defer recordError("Internal", err)
-		}
-		return
-	}
-
-	if err := encodeListLoadBalancerRoleBindingsResponse(response, w, span); err != nil {
-		defer recordError("EncodeResponse", err)
-		if !errors.Is(err, ht.ErrInternalServerErrorResponse) {
-			s.cfg.ErrorHandler(ctx, w, r, err)
-		}
-		return
-	}
-}
-
 // handleListLoadBalancersRequest handles listLoadBalancers operation.
 //
 // GET /v1/projects/{project}/loadbalancers
@@ -3472,17 +2802,17 @@ func (s *Server) handleListLoadBalancersRequest(args [1]string, argsEscaped bool
 
 // handleListPlatformRoleBindingsRequest handles listPlatformRoleBindings operation.
 //
-// GET /v1/roleBindings
+// GET /v1/platform/rolebindings
 func (s *Server) handleListPlatformRoleBindingsRequest(args [0]string, argsEscaped bool, w http.ResponseWriter, r *http.Request) {
 	// Set the matched route, so that instrumentation like otelhttp can use it
 	// as http.route.
-	r.Pattern = "/v1/roleBindings"
+	r.Pattern = "/v1/platform/rolebindings"
 	statusWriter := &codeRecorder{ResponseWriter: w}
 	w = statusWriter
 	otelAttrs := []attribute.KeyValue{
 		otelogen.OperationID("listPlatformRoleBindings"),
 		semconv.HTTPRequestMethodKey.String("GET"),
-		semconv.HTTPRouteKey.String("/v1/roleBindings"),
+		semconv.HTTPRouteKey.String("/v1/platform/rolebindings"),
 	}
 	// Add attributes from config.
 	otelAttrs = append(otelAttrs, s.cfg.Attributes...)
@@ -3609,17 +2939,17 @@ func (s *Server) handleListPlatformRoleBindingsRequest(args [0]string, argsEscap
 
 // handleListProjectRoleBindingsRequest handles listProjectRoleBindings operation.
 //
-// GET /v1/projects/{project}/roleBindings
+// GET /v1/projects/{project}/rolebindings
 func (s *Server) handleListProjectRoleBindingsRequest(args [1]string, argsEscaped bool, w http.ResponseWriter, r *http.Request) {
 	// Set the matched route, so that instrumentation like otelhttp can use it
 	// as http.route.
-	r.Pattern = "/v1/projects/{project}/roleBindings"
+	r.Pattern = "/v1/projects/{project}/rolebindings"
 	statusWriter := &codeRecorder{ResponseWriter: w}
 	w = statusWriter
 	otelAttrs := []attribute.KeyValue{
 		otelogen.OperationID("listProjectRoleBindings"),
 		semconv.HTTPRequestMethodKey.String("GET"),
-		semconv.HTTPRouteKey.String("/v1/projects/{project}/roleBindings"),
+		semconv.HTTPRouteKey.String("/v1/projects/{project}/rolebindings"),
 	}
 	// Add attributes from config.
 	otelAttrs = append(otelAttrs, s.cfg.Attributes...)
@@ -3708,6 +3038,10 @@ func (s *Server) handleListProjectRoleBindingsRequest(args [1]string, argsEscape
 			Body:             nil,
 			RawBody:          rawBody,
 			Params: middleware.Parameters{
+				{
+					Name: "target",
+					In:   "query",
+				}: params.Target,
 				{
 					Name: "project",
 					In:   "path",

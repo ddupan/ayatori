@@ -38,22 +38,8 @@ func encodeCreateLoadBalancerRequest(
 	return nil
 }
 
-func encodeCreateLoadBalancerRoleBindingRequest(
-	req *CreateRoleBinding,
-	r *http.Request,
-) error {
-	const contentType = "application/json"
-	e := new(jx.Encoder)
-	{
-		req.Encode(e)
-	}
-	encoded := e.Bytes()
-	ht.SetBody(r, bytes.NewReader(encoded), contentType)
-	return nil
-}
-
 func encodeCreatePlatformRoleBindingRequest(
-	req *CreateRoleBinding,
+	req *CreatePlatformRoleBinding,
 	r *http.Request,
 ) error {
 	const contentType = "application/json"
@@ -81,7 +67,7 @@ func encodeCreateProjectRequest(
 }
 
 func encodeCreateProjectRoleBindingRequest(
-	req *CreateRoleBinding,
+	req *CreateProjectRoleBinding,
 	r *http.Request,
 ) error {
 	const contentType = "application/json"

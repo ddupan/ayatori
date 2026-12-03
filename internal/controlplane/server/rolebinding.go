@@ -16,8 +16,8 @@ func (h *handler) listRoleBindings(ctx context.Context, scope resource.Scope) (*
 	return &api.RoleBindingList{Items: mapSlice(items, toRoleBinding), Revision: formatRevision(revision)}, nil
 }
 
-func (h *handler) createRoleBinding(ctx context.Context, scope resource.Scope, req *api.CreateRoleBinding) (*api.RoleBinding, error) {
-	b, err := h.resources.CreateRoleBinding(ctx, scope, req.Role, string(req.Subject))
+func (h *handler) createRoleBinding(ctx context.Context, scope resource.Scope, role api.Role, subject api.Subject) (*api.RoleBinding, error) {
+	b, err := h.resources.CreateRoleBinding(ctx, scope, string(role), string(subject))
 	if err != nil {
 		return nil, err
 	}
@@ -38,8 +38,8 @@ func (h *handler) ListPlatformRoleBindings(ctx context.Context) (*api.RoleBindin
 	return h.listRoleBindings(ctx, resource.PlatformScope())
 }
 
-func (h *handler) CreatePlatformRoleBinding(ctx context.Context, req *api.CreateRoleBinding) (*api.RoleBinding, error) {
-	return h.createRoleBinding(ctx, resource.PlatformScope(), req)
+func (h *handler) CreatePlatformRoleBinding(ctx context.Context, req *api.CreatePlatformRoleBinding) (*api.RoleBinding, error) {
+	return h.createRoleBinding(ctx, resource.PlatformScope(), req.Role, req.Subject)
 }
 
 func (h *handler) GetPlatformRoleBinding(ctx context.Context, params api.GetPlatformRoleBindingParams) (*api.RoleBinding, error) {
@@ -50,43 +50,34 @@ func (h *handler) DeletePlatformRoleBinding(ctx context.Context, params api.Dele
 	return h.resources.DeleteRoleBinding(ctx, resource.PlatformScope(), params.Binding)
 }
 
-func projectScope(project api.Name) resource.Scope { return resource.ProjectScope(string(project)) }
-
-func (h *handler) ListProjectRoleBindings(ctx context.Context, params api.ListProjectRoleBindingsParams) (*api.RoleBindingList, error) {
-	return h.listRoleBindings(ctx, projectScope(params.Project))
+func projectScope(project api.Name, target api.OptTarget) (resource.Scope, error) {
+	if t, ok := target.Get(); ok {
+		return resource.ObjectScope(string(project), string(t))
+	}
+	return resource.ProjectScope(string(project)), nil
 }
 
-func (h *handler) CreateProjectRoleBinding(ctx context.Context, req *api.CreateRoleBinding,
+func (h *handler) ListProjectRoleBindings(ctx context.Context, params api.ListProjectRoleBindingsParams) (*api.RoleBindingList, error) {
+	scope, err := projectScope(params.Project, params.Target)
+	if err != nil {
+		return nil, err
+	}
+	return h.listRoleBindings(ctx, scope)
+}
+
+func (h *handler) CreateProjectRoleBinding(ctx context.Context, req *api.CreateProjectRoleBinding,
 	params api.CreateProjectRoleBindingParams) (*api.RoleBinding, error) {
-	return h.createRoleBinding(ctx, projectScope(params.Project), req)
+	scope, err := projectScope(params.Project, req.Target)
+	if err != nil {
+		return nil, err
+	}
+	return h.createRoleBinding(ctx, scope, req.Role, req.Subject)
 }
 
 func (h *handler) GetProjectRoleBinding(ctx context.Context, params api.GetProjectRoleBindingParams) (*api.RoleBinding, error) {
-	return h.getRoleBinding(ctx, projectScope(params.Project), params.Binding)
+	return h.getRoleBinding(ctx, resource.ProjectScope(string(params.Project)), params.Binding)
 }
 
 func (h *handler) DeleteProjectRoleBinding(ctx context.Context, params api.DeleteProjectRoleBindingParams) error {
-	return h.resources.DeleteRoleBinding(ctx, projectScope(params.Project), params.Binding)
-}
-
-func lbScope(project, name api.Name) resource.Scope {
-	return resource.LoadBalancerScope(string(project), string(name))
-}
-
-func (h *handler) ListLoadBalancerRoleBindings(ctx context.Context,
-	params api.ListLoadBalancerRoleBindingsParams) (*api.RoleBindingList, error) {
-	return h.listRoleBindings(ctx, lbScope(params.Project, params.Name))
-}
-
-func (h *handler) CreateLoadBalancerRoleBinding(ctx context.Context, req *api.CreateRoleBinding,
-	params api.CreateLoadBalancerRoleBindingParams) (*api.RoleBinding, error) {
-	return h.createRoleBinding(ctx, lbScope(params.Project, params.Name), req)
-}
-
-func (h *handler) GetLoadBalancerRoleBinding(ctx context.Context, params api.GetLoadBalancerRoleBindingParams) (*api.RoleBinding, error) {
-	return h.getRoleBinding(ctx, lbScope(params.Project, params.Name), params.Binding)
-}
-
-func (h *handler) DeleteLoadBalancerRoleBinding(ctx context.Context, params api.DeleteLoadBalancerRoleBindingParams) error {
-	return h.resources.DeleteRoleBinding(ctx, lbScope(params.Project, params.Name), params.Binding)
+	return h.resources.DeleteRoleBinding(ctx, resource.ProjectScope(string(params.Project)), params.Binding)
 }
