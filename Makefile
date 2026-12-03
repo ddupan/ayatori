@@ -106,6 +106,14 @@ lint-cloud-provider-integration: golangci-lint ## 检查集成测试构建标签
 lint-loadbalancer-integration: golangci-lint ## 检查集成测试构建标签下的 LoadBalancer 代码。
 	"$(GOLANGCI_LINT)" run --build-tags=integration ./internal/loadbalancer/... ./internal/testenv/...
 
+.PHONY: test-controlplane-integration
+test-controlplane-integration: ## 在临时 PostgreSQL 容器上验证原生控制面的存储与变更 broker（ADR-0029）。
+	INTEGRATION_SERVICES="postgres" hack/integration-test.sh ./internal/controlplane/...
+
+.PHONY: lint-controlplane-integration
+lint-controlplane-integration: golangci-lint ## 检查集成测试构建标签下的原生控制面代码。
+	"$(GOLANGCI_LINT)" run --build-tags=integration ./internal/controlplane/... ./internal/testenv/...
+
 .PHONY: lint-fix
 lint-fix: golangci-lint ## Run golangci-lint linter and perform fixes
 	"$(GOLANGCI_LINT)" run --fix
