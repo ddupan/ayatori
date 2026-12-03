@@ -92,7 +92,7 @@ func TestRequestsWithoutAValidTokenAreUnauthenticated(t *testing.T) {
 	_, err = c.client(t, otherEnvironment).ListProjects(t.Context())
 	wantStatus(t, err, http.StatusUnauthorized)
 
-	// 无法验证（签发方不可达）不是调用方的错：503，恢复后同一个 token 可用。
+	// 无法验证（签发方不可达）不是调用方的错：503。
 	c.workloads.SetDown(true)
 	_, err = c.asWorkload(t, cloudProvider).ListProjects(t.Context())
 	wantStatus(t, err, http.StatusServiceUnavailable)
