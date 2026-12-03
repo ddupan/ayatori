@@ -1,0 +1,146 @@
+package server
+
+import (
+	"strconv"
+
+	api "go.ddupan.top/ayatori/api/controlplane"
+	"go.ddupan.top/ayatori/internal/controlplane/resource"
+	"go.ddupan.top/ayatori/internal/controlplane/store"
+)
+
+// revision 在 API 上是不透明令牌。
+
+func formatRevision(r store.Revision) string { return strconv.FormatInt(int64(r), 10) }
+
+func parseRevision(s string) (store.Revision, bool) {
+	r, err := strconv.ParseInt(s, 10, 64)
+	return store.Revision(r), err == nil && r >= 0
+}
+
+func toMetadata(m resource.Meta) api.Metadata {
+	out := api.Metadata{
+		Name:      api.Name(m.Name),
+		UID:       m.UID,
+		Revision:  formatRevision(m.Revision),
+		CreatedAt: m.CreatedAt,
+	}
+	if m.Project != "" {
+		out.Project = api.NewOptName(api.Name(m.Project))
+	}
+	if m.Generation != 0 {
+		out.Generation = api.NewOptInt64(m.Generation)
+	}
+	if m.DeletionRequestedAt != nil {
+		out.DeletionRequestedAt = api.NewOptDateTime(*m.DeletionRequestedAt)
+	}
+	return out
+}
+
+func toProject(p resource.Project) api.Project { return api.Project{Metadata: toMetadata(p.Meta)} }
+
+// defaultHealthCheck 取契约中各字段的默认值，默认值只在 OpenAPI 文档中声明。
+var defaultHealthCheck = func() api.HealthCheck {
+	var hc api.HealthCheck
+	if err := hc.UnmarshalJSON([]byte("{}")); err != nil {
+		panic(err)
+	}
+	return hc
+}()
+
+func fromBackendSpec(spec api.BackendSpec) resource.BackendSpec {
+	endpoints := make([]resource.Endpoint, len(spec.Endpoints))
+	for i, e := range spec.Endpoints {
+		endpoints[i] = resource.Endpoint{Address: e.Address, Port: int32(e.Port)}
+	}
+	hc := spec.HealthCheck.Or(defaultHealthCheck)
+	return resource.BackendSpec{
+		Endpoints:     endpoints,
+		ProxyProtocol: resource.ProxyProtocol(spec.ProxyProtocol.Value),
+		DrainTimeout:  spec.DrainTimeout.Value,
+		HealthCheck: resource.HealthCheck{
+			Type:               resource.HealthCheckType(hc.Type.Value),
+			Port:               int32(hc.Port.Value),
+			Path:               hc.Path.Value,
+			ExpectedStatuses:   hc.ExpectedStatuses,
+			Interval:           hc.Interval.Value,
+			Timeout:            hc.Timeout.Value,
+			HealthyThreshold:   hc.HealthyThreshold.Value,
+			UnhealthyThreshold: hc.UnhealthyThreshold.Value,
+		},
+	}
+}
+
+func toBackend(b resource.Backend) api.Backend {
+	endpoints := make([]api.Endpoint, len(b.Spec.Endpoints))
+	for i, e := range b.Spec.Endpoints {
+		endpoints[i] = api.Endpoint{Address: e.Address, Port: api.Port(e.Port)}
+	}
+	hc := b.Spec.HealthCheck
+	out := api.HealthCheck{
+		Type:               api.NewOptHealthCheckType(api.HealthCheckType(hc.Type)),
+		ExpectedStatuses:   hc.ExpectedStatuses,
+		Interval:           api.NewOptDuration(hc.Interval),
+		Timeout:            api.NewOptDuration(hc.Timeout),
+		HealthyThreshold:   api.NewOptInt32(hc.HealthyThreshold),
+		UnhealthyThreshold: api.NewOptInt32(hc.UnhealthyThreshold),
+	}
+	if hc.Port != 0 {
+		out.Port = api.NewOptPort(api.Port(hc.Port))
+	}
+	if hc.Path != "" {
+		out.Path = api.NewOptString(hc.Path)
+	}
+	return api.Backend{
+		Metadata: toMetadata(b.Meta),
+		Spec: api.BackendSpec{
+			Endpoints:     endpoints,
+			ProxyProtocol: api.NewOptBackendSpecProxyProtocol(api.BackendSpecProxyProtocol(b.Spec.ProxyProtocol)),
+			DrainTimeout:  api.NewOptDuration(b.Spec.DrainTimeout),
+			HealthCheck:   api.NewOptHealthCheck(out),
+		},
+	}
+}
+
+func fromLoadBalancerSpec(spec api.LoadBalancerSpec) resource.LoadBalancerSpec {
+	ports := make([]resource.Port, len(spec.Ports))
+	for i, p := range spec.Ports {
+		ports[i] = resource.Port{
+			Name:        string(p.Name.Value),
+			Port:        int32(p.Port),
+			Backend:     string(p.BackendRef.Name),
+			IdleTimeout: p.IdleTimeout.Value,
+		}
+	}
+	return resource.LoadBalancerSpec{Address: spec.Address.Value, Ports: ports}
+}
+
+func toLoadBalancer(lb resource.LoadBalancer) api.LoadBalancer {
+	ports := make([]api.LoadBalancerPort, len(lb.Spec.Ports))
+	for i, p := range lb.Spec.Ports {
+		ports[i] = api.LoadBalancerPort{
+			Port:        api.Port(p.Port),
+			BackendRef:  api.BackendRef{Name: api.Name(p.Backend)},
+			IdleTimeout: api.NewOptDuration(p.IdleTimeout),
+		}
+		if p.Name != "" {
+			ports[i].Name = api.NewOptName(api.Name(p.Name))
+		}
+	}
+	spec := api.LoadBalancerSpec{Ports: ports}
+	if lb.Spec.Address.IsValid() {
+		spec.Address = api.NewOptIPv4(lb.Spec.Address)
+	}
+	return api.LoadBalancer{
+		Metadata: toMetadata(lb.Meta),
+		Spec:     spec,
+		Status:   api.LoadBalancerStatus{Address: lb.Address},
+	}
+}
+
+func mapSlice[T, U any](items []T, f func(T) U) []U {
+	out := make([]U, len(items))
+	for i, item := range items {
+		out[i] = f(item)
+	}
+	return out
+}
