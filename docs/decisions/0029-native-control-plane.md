@@ -165,10 +165,18 @@ Subscribe(kind, fromRevision) → 有序事件流 | ErrRevisionTooOld（客户�
     `workload:<trust domain><path>`（SPIFFE ID 去掉 scheme，OpenFGA 的 id 不允许 `:`）。用户以 sub 标识：
     用户名在删除后可能被重用，同名新用户会继承旧授权；把用户名解析为 sub 由 CLI 与 Terraform provider（data
     source）负责。组成员关系来自 token，检查时作为 contextual tuples 传入，不存储。
-  - 数据源：绑定由 Ayatori 记录，与其他资源同一事务、带审计；投射 reconciler 按 revision 把绑定与对象的结构
-    关系（属于哪个项目）写成 tuples。结构关系在检查时也作为 contextual tuples 传入，刚创建的对象不必等投射。
-  - 一致性：最终一致。撤销在投射完成后生效；投射滞后（最新绑定 revision 与已投射 revision 之差）作为指标并
-    告警，绑定的 status 公布是否已生效；token 中的组在 token 过期前不随 IdP 变化。先例：AWS 不承诺上限，GCP
+  - 数据源：绑定由 Ayatori 记录，与其他资源同一事务、带审计；投射（`internal/controlplane/projection`）把绑定
+    与对象的结构关系（属于哪个项目）写成 tuples。结构关系在检查时也作为 contextual tuples 传入，刚创建的对象
+    不必等投射。
+  - 投射机制：单个消费者直接读变更日志，按 revision 顺序应用（OpenFGA 写入忽略重复与缺失，重放幂等），
+    维护水位——水位为 R 表示 R 及之前的变更（包括撤销）都已生效。启动时、变更日志已压缩过水位时与定期（默认
+    10 分钟）用全量比对（一致快照中的事实对比引擎中的全部 tuples）修复漂移，修复后从快照的 revision 继续。
+    修复与应用在同一循环中串行，而不是另起一个按对象的 level-triggered 循环：修复读取快照后、写入前若有撤销
+    被应用，并发的修复会把 tuple 写回，水位却已表示撤销生效。写入失败时水位停住、滞后上涨，不跳过任何变更。
+    这依赖控制面只有一个主进程（见「进程模型」）；水位只在内存中，重启时先全量修复。
+  - 一致性：最终一致。撤销在投射完成后生效；投射滞后（当前 revision 与水位之差，指标
+    `ayatori_authz_projection_lag_revisions`）告警；绑定是否已生效在 API 上如何公布，与执行一起设计。token 中的
+    组在 token 过期前不随 IdP 变化。先例：AWS 不承诺上限，GCP
     通常 2–7 分钟，Azure 最多 10 分钟，OpenStack 各服务缓存 token 验证结果 300s。
   - list：API 只在项目内列出对象并分页，不提供跨项目列出全部资源的接口（管理员同样如此）。先在项目上检查
     list 权限，通过则从控制面数据库分页返回；否则用 ListObjects 取主体凭对象级绑定（模型中的 `granted`，不含
