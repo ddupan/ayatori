@@ -289,6 +289,11 @@ func TestExtensions(t *testing.T) {
 	if db.Snapshot().Resources.Phase != database.ResourceUnavailable {
 		t.Fatal("安装被拒绝时应等待重试")
 	}
+	db.ExtensionsInstalled(database.ExtensionsRefused{Names: []string{extensionTrigram}})
+	if snapshot := db.Snapshot().Resources; snapshot.Phase != database.ResourceUnavailable ||
+		!strings.Contains(snapshot.Message, "不允许库 owner 安装扩展") || !strings.Contains(snapshot.Message, extensionTrigram) {
+		t.Fatalf("实例拒绝安装时应写明扩展与原因：%+v", snapshot)
+	}
 	// 申请之外已安装的扩展不卸载，也不阻止就绪。
 	if db.ObserveExtensions(database.ExtensionFacts{Available: available, Installed: []string{"citext", extensionHstore, extensionTrigram, extensionPlpgsql}}, nil) != database.VerifyLogin {
 		t.Fatal("扩展齐全后应验证登录")

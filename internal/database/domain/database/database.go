@@ -281,6 +281,11 @@ func (d *Database) ObserveExtensions(facts ExtensionFacts, err error) Action {
 func (d *Database) MissingExtensions() []string { return slices.Clone(d.missing) }
 
 func (d *Database) ExtensionsInstalled(err error) {
+	if refused, ok := errors.AsType[ExtensionsRefused](err); ok {
+		d.reportResources(ResourceUnavailable, "实例不允许库 owner 安装扩展："+strings.Join(refused.Names, ", ")+
+			"；非 trusted 扩展需由实例管理方放行，放行后自动重试")
+		return
+	}
 	d.Converged("扩展安装", err)
 }
 

@@ -5,6 +5,7 @@ package postgresql_test
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 
 	"github.com/jackc/pgx/v5"
@@ -183,18 +184,7 @@ func TestDatabaseProvisioningWithRealBackends(t *testing.T) {
 		}
 	})
 	t.Run("扩展安装与追加", func(t *testing.T) { testExtensionInstall(t, f) })
-	t.Run("扩展不可用或未授权", func(t *testing.T) {
-		for name, extension := range map[string]string{"missing_extension": "ayatori_not_available", "untrusted_extension": "file_fdw"} {
-			database := f.bound(t, name, extension)
-			for range 4 {
-				f.reconcile(t, database, databasedomain.ResourcePending)
-			}
-			f.reconcile(t, database, databasedomain.ResourceUnavailable)
-			if f.queryDatabase(t, name, "SELECT count(*) FROM pg_extension WHERE extname='"+extension+"'") != "0" {
-				t.Fatalf("%s 不应被安装", extension)
-			}
-		}
-	})
+	t.Run("扩展不可用或未授权", func(t *testing.T) { testExtensionRefusal(t, f) })
 	t.Run("应用凭据失效时不就绪", func(t *testing.T) {
 		database := f.bound(t, "broken_login")
 		for range 4 {
@@ -237,6 +227,36 @@ func (b *lostRoleResponse) CreateLoginRole(ctx context.Context, target instance.
 		return 0, err
 	}
 	return 0, databasedomain.ErrUncertain
+}
+
+func testExtensionRefusal(t *testing.T, f *provisioningFixture) {
+	t.Helper()
+	reasons := map[string]string{"ayatori_not_available": "实例不提供申请的扩展", "file_fdw": "实例不允许库 owner 安装扩展"}
+	for name, extension := range map[string]string{"missing_extension": "ayatori_not_available", "untrusted_extension": "file_fdw"} {
+		database := f.bound(t, name, extension)
+		for range 4 {
+			f.reconcile(t, database, databasedomain.ResourcePending)
+		}
+		f.reconcile(t, database, databasedomain.ResourceUnavailable)
+		message := f.resourceMessage(t, database)
+		if !strings.Contains(message, reasons[extension]) || !strings.Contains(message, extension) {
+			t.Fatalf("%s 的不可用原因应写明扩展与拒绝原因，实际：%s", extension, message)
+		}
+		if f.queryDatabase(t, name, "SELECT count(*) FROM pg_extension WHERE extname='"+extension+"'") != "0" {
+			t.Fatalf("%s 不应被安装", extension)
+		}
+	}
+	database := f.bound(t, "partly_refused", "file_fdw", "hstore")
+	for range 4 {
+		f.reconcile(t, database, databasedomain.ResourcePending)
+	}
+	f.reconcile(t, database, databasedomain.ResourceUnavailable)
+	if message := f.resourceMessage(t, database); !strings.Contains(message, "file_fdw") || strings.Contains(message, "hstore") {
+		t.Fatalf("只应报告被拒绝的扩展，实际：%s", message)
+	}
+	if f.queryDatabase(t, "partly_refused", "SELECT string_agg(extname, ',' ORDER BY extname) FROM pg_extension WHERE extname IN ('file_fdw','hstore')") != "hstore" {
+		t.Fatal("被拒绝的扩展不应阻止其余扩展安装")
+	}
 }
 
 func testExtensionInstall(t *testing.T, f *provisioningFixture) {

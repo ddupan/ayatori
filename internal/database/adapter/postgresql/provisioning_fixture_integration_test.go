@@ -186,6 +186,14 @@ func (f *provisioningFixture) status(t *testing.T, database *databasev1alpha1.Po
 }
 
 // queryDatabase 以 superuser 在指定数据库内执行只读校验。
+func (f *provisioningFixture) resourceMessage(t *testing.T, database *databasev1alpha1.PostgreSQLDatabase) string {
+	t.Helper()
+	if err := f.api.Get(f.ctx, client.ObjectKeyFromObject(database), database); err != nil {
+		t.Fatal(err)
+	}
+	return meta.FindStatusCondition(database.Status.Conditions, "ResourcesReady").Message
+}
+
 func (f *provisioningFixture) queryDatabase(t *testing.T, database, sql string) string {
 	t.Helper()
 	output, err := exec.CommandContext(f.ctx, "docker", dockerExec, f.containerID, "psql", "-U", fixtureUser, "-d", database, "-tAc", sql).Output()

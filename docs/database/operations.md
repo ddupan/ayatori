@@ -47,6 +47,7 @@ Instance 删除不要求 PostgreSQL 可达，但必须可读取所有 Database/T
 | AuthenticationFailed | 管理 Secret、TLS、OpenBao auth |
 | InsufficientPrivileges | 管理 role 是否非 superuser 且具备 CREATEDB/CREATEROLE |
 | ObservationIncomplete | 管理能力检查缺项；不能凭 metadata 查询成功判定 Ready |
+| Database 消息“实例不允许库 owner 安装扩展” | 扩展非 trusted 且实例未放行；由实例管理方加入放行名单，无需改 CR |
 | Conflict | 绑定 UID、未知同名资源、失败步骤与外部结果确定性 |
 | `status.phase=Released` | 资源已保留，不代表可直接交给另一个 Tenant |
 
