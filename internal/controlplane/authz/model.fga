@@ -9,7 +9,7 @@ type group
   relations
     define member: [user, workload]
 
-# grant_<角色> 是绑定投射成的 tuple；角色关系在其上叠加阶梯与继承。
+# grant_<角色> 是角色绑定投射成的 tuple；角色关系在其上叠加 view ⊂ edit ⊂ admin 与继承。
 type platform
   relations
     define grant_admin: [user, workload, group#member]
@@ -19,32 +19,30 @@ type project
   relations
     define platform: [platform]
     define grant_admin: [user, workload, group#member]
-    define grant_manager: [user, workload, group#member]
-    define grant_member: [user, workload, group#member]
-    define grant_reader: [user, workload, group#member]
+    define grant_edit: [user, workload, group#member]
+    define grant_view: [user, workload, group#member]
     define service: [workload]
     define admin: grant_admin or admin from platform
-    define manager: grant_manager or admin
-    define member: grant_member or manager
-    define reader: grant_reader or member
-    define can_get: reader
-    define can_list_loadbalancers: reader or service
-    define can_create_loadbalancer: member
-    define can_set_iam_policy: admin
+    define edit: grant_edit or admin
+    define view: grant_view or edit
+    define can_get: view
+    define can_list_loadbalancers: view or service
+    define can_create_loadbalancer: edit
+    define can_manage_role_bindings: admin
 
 type loadbalancer
   relations
     define project: [project]
     define grant_admin: [user, workload, group#member]
-    define grant_member: [user, workload, group#member]
-    define grant_reader: [user, workload, group#member]
+    define grant_edit: [user, workload, group#member]
+    define grant_view: [user, workload, group#member]
     define admin: grant_admin or admin from project
-    define member: grant_member or admin or member from project
-    define reader: grant_reader or member or reader from project
+    define edit: grant_edit or admin or edit from project
+    define view: grant_view or edit or view from project
     define service: service from project
     # granted 只含对象级绑定：没有项目级 list 权限时，项目内可见的对象只来自它，结果规模等于主体的对象级绑定数。
-    define granted: grant_reader or grant_member or grant_admin
-    define can_get: reader or service
-    define can_update: member
+    define granted: grant_view or grant_edit or grant_admin
+    define can_get: view or service
+    define can_update: edit
     define can_delete: admin
     define can_update_status: service

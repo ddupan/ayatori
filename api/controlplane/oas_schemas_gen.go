@@ -243,6 +243,33 @@ func (s *CreateLoadBalancer) SetSpec(val LoadBalancerSpec) {
 	s.Spec = val
 }
 
+// 授予平台级角色，目前只有 admin。.
+// Ref: #/components/schemas/CreatePlatformRoleBinding
+type CreatePlatformRoleBinding struct {
+	Role    Role    `json:"role"`
+	Subject Subject `json:"subject"`
+}
+
+// GetRole returns the value of Role.
+func (s *CreatePlatformRoleBinding) GetRole() Role {
+	return s.Role
+}
+
+// GetSubject returns the value of Subject.
+func (s *CreatePlatformRoleBinding) GetSubject() Subject {
+	return s.Subject
+}
+
+// SetRole sets the value of Role.
+func (s *CreatePlatformRoleBinding) SetRole(val Role) {
+	s.Role = val
+}
+
+// SetSubject sets the value of Subject.
+func (s *CreatePlatformRoleBinding) SetSubject(val Subject) {
+	s.Subject = val
+}
+
 // Ref: #/components/schemas/CreateProject
 type CreateProject struct {
 	Name Name `json:"name"`
@@ -258,11 +285,58 @@ func (s *CreateProject) SetName(val Name) {
 	s.Name = val
 }
 
+// 把一个预定义角色授予一个主体，范围是项目或项目中的一个对象（target）。省略
+// target 时角色作用于整个项目 及其中的对象：view、edit、admin 与
+// service（只能授予 workload）；授予对象时可用 view、edit、admin。 view ⊂ edit ⊂
+// admin。绑定不可修改，换角色即删除后重建。.
+// Ref: #/components/schemas/CreateProjectRoleBinding
+type CreateProjectRoleBinding struct {
+	Role    Role      `json:"role"`
+	Subject Subject   `json:"subject"`
+	Target  OptTarget `json:"target"`
+}
+
+// GetRole returns the value of Role.
+func (s *CreateProjectRoleBinding) GetRole() Role {
+	return s.Role
+}
+
+// GetSubject returns the value of Subject.
+func (s *CreateProjectRoleBinding) GetSubject() Subject {
+	return s.Subject
+}
+
+// GetTarget returns the value of Target.
+func (s *CreateProjectRoleBinding) GetTarget() OptTarget {
+	return s.Target
+}
+
+// SetRole sets the value of Role.
+func (s *CreateProjectRoleBinding) SetRole(val Role) {
+	s.Role = val
+}
+
+// SetSubject sets the value of Subject.
+func (s *CreateProjectRoleBinding) SetSubject(val Subject) {
+	s.Subject = val
+}
+
+// SetTarget sets the value of Target.
+func (s *CreateProjectRoleBinding) SetTarget(val OptTarget) {
+	s.Target = val
+}
+
 // DeleteBackendNoContent is response for DeleteBackend operation.
 type DeleteBackendNoContent struct{}
 
+// DeletePlatformRoleBindingNoContent is response for DeletePlatformRoleBinding operation.
+type DeletePlatformRoleBindingNoContent struct{}
+
 // DeleteProjectNoContent is response for DeleteProject operation.
 type DeleteProjectNoContent struct{}
+
+// DeleteProjectRoleBindingNoContent is response for DeleteProjectRoleBinding operation.
+type DeleteProjectRoleBindingNoContent struct{}
 
 // Ref: #/components/schemas/Endpoint
 type Endpoint struct {
@@ -1331,6 +1405,52 @@ func (o OptString) Or(d string) string {
 	return d
 }
 
+// NewOptTarget returns new OptTarget with value set to v.
+func NewOptTarget(v Target) OptTarget {
+	return OptTarget{
+		Value: v,
+		Set:   true,
+	}
+}
+
+// OptTarget is optional Target.
+type OptTarget struct {
+	Value Target
+	Set   bool
+}
+
+// IsSet returns true if OptTarget was set.
+func (o OptTarget) IsSet() bool { return o.Set }
+
+// Reset unsets value.
+func (o *OptTarget) Reset() {
+	var v Target
+	o.Value = v
+	o.Set = false
+}
+
+// SetTo sets value to v.
+func (o *OptTarget) SetTo(v Target) {
+	o.Set = true
+	o.Value = v
+}
+
+// Get returns value and boolean that denotes whether value was set.
+func (o OptTarget) Get() (v Target, ok bool) {
+	if !o.Set {
+		return v, false
+	}
+	return o.Value, true
+}
+
+// Or returns value if set, or given parameter if does not.
+func (o OptTarget) Or(d Target) Target {
+	if v, ok := o.Get(); ok {
+		return v
+	}
+	return d
+}
+
 type Port int32
 
 // Ref: #/components/schemas/Problem
@@ -1477,6 +1597,108 @@ func (s *ReplaceLoadBalancer) GetSpec() LoadBalancerSpec {
 func (s *ReplaceLoadBalancer) SetSpec(val LoadBalancerSpec) {
 	s.Spec = val
 }
+
+type Role string
+
+// Ref: #/components/schemas/RoleBinding
+type RoleBinding struct {
+	ID        uuid.UUID `json:"id"`
+	Role      Role      `json:"role"`
+	Subject   Subject   `json:"subject"`
+	Target    OptTarget `json:"target"`
+	Revision  string    `json:"revision"`
+	CreatedAt time.Time `json:"createdAt"`
+}
+
+// GetID returns the value of ID.
+func (s *RoleBinding) GetID() uuid.UUID {
+	return s.ID
+}
+
+// GetRole returns the value of Role.
+func (s *RoleBinding) GetRole() Role {
+	return s.Role
+}
+
+// GetSubject returns the value of Subject.
+func (s *RoleBinding) GetSubject() Subject {
+	return s.Subject
+}
+
+// GetTarget returns the value of Target.
+func (s *RoleBinding) GetTarget() OptTarget {
+	return s.Target
+}
+
+// GetRevision returns the value of Revision.
+func (s *RoleBinding) GetRevision() string {
+	return s.Revision
+}
+
+// GetCreatedAt returns the value of CreatedAt.
+func (s *RoleBinding) GetCreatedAt() time.Time {
+	return s.CreatedAt
+}
+
+// SetID sets the value of ID.
+func (s *RoleBinding) SetID(val uuid.UUID) {
+	s.ID = val
+}
+
+// SetRole sets the value of Role.
+func (s *RoleBinding) SetRole(val Role) {
+	s.Role = val
+}
+
+// SetSubject sets the value of Subject.
+func (s *RoleBinding) SetSubject(val Subject) {
+	s.Subject = val
+}
+
+// SetTarget sets the value of Target.
+func (s *RoleBinding) SetTarget(val OptTarget) {
+	s.Target = val
+}
+
+// SetRevision sets the value of Revision.
+func (s *RoleBinding) SetRevision(val string) {
+	s.Revision = val
+}
+
+// SetCreatedAt sets the value of CreatedAt.
+func (s *RoleBinding) SetCreatedAt(val time.Time) {
+	s.CreatedAt = val
+}
+
+// Ref: #/components/schemas/RoleBindingList
+type RoleBindingList struct {
+	Items    []RoleBinding `json:"items"`
+	Revision string        `json:"revision"`
+}
+
+// GetItems returns the value of Items.
+func (s *RoleBindingList) GetItems() []RoleBinding {
+	return s.Items
+}
+
+// GetRevision returns the value of Revision.
+func (s *RoleBindingList) GetRevision() string {
+	return s.Revision
+}
+
+// SetItems sets the value of Items.
+func (s *RoleBindingList) SetItems(val []RoleBinding) {
+	s.Items = val
+}
+
+// SetRevision sets the value of Revision.
+func (s *RoleBindingList) SetRevision(val string) {
+	s.Revision = val
+}
+
+type Subject string
+
+type Target string
 
 // WatchLoadBalancersOKClient reads events from the WatchLoadBalancersOK SSE stream.
 type WatchLoadBalancersOKClient interface {

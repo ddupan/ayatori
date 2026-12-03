@@ -19,10 +19,22 @@ type Handler interface {
 	//
 	// POST /v1/projects/{project}/loadbalancers
 	CreateLoadBalancer(ctx context.Context, req *CreateLoadBalancer, params CreateLoadBalancerParams) (*LoadBalancer, error)
+	// CreatePlatformRoleBinding implements createPlatformRoleBinding operation.
+	//
+	// 同一范围内相同的角色与主体只能绑定一次（409）。.
+	//
+	// POST /v1/platform/rolebindings
+	CreatePlatformRoleBinding(ctx context.Context, req *CreatePlatformRoleBinding) (*RoleBinding, error)
 	// CreateProject implements createProject operation.
 	//
 	// POST /v1/projects
 	CreateProject(ctx context.Context, req *CreateProject) (*Project, error)
+	// CreateProjectRoleBinding implements createProjectRoleBinding operation.
+	//
+	// 同一范围内相同的角色与主体只能绑定一次（409）。.
+	//
+	// POST /v1/projects/{project}/rolebindings
+	CreateProjectRoleBinding(ctx context.Context, req *CreateProjectRoleBinding, params CreateProjectRoleBindingParams) (*RoleBinding, error)
 	// DeleteBackend implements deleteBackend operation.
 	//
 	// 引用它的端口随后拒绝连接。.
@@ -36,12 +48,20 @@ type Handler interface {
 	//
 	// DELETE /v1/projects/{project}/loadbalancers/{name}
 	DeleteLoadBalancer(ctx context.Context, params DeleteLoadBalancerParams) (*LoadBalancer, error)
+	// DeletePlatformRoleBinding implements deletePlatformRoleBinding operation.
+	//
+	// DELETE /v1/platform/rolebindings/{binding}
+	DeletePlatformRoleBinding(ctx context.Context, params DeletePlatformRoleBindingParams) error
 	// DeleteProject implements deleteProject operation.
 	//
 	// 项目中仍有资源时拒绝（409）。.
 	//
 	// DELETE /v1/projects/{project}
 	DeleteProject(ctx context.Context, params DeleteProjectParams) error
+	// DeleteProjectRoleBinding implements deleteProjectRoleBinding operation.
+	//
+	// DELETE /v1/projects/{project}/rolebindings/{binding}
+	DeleteProjectRoleBinding(ctx context.Context, params DeleteProjectRoleBindingParams) error
 	// GetBackend implements getBackend operation.
 	//
 	// GET /v1/projects/{project}/backends/{name}
@@ -50,10 +70,18 @@ type Handler interface {
 	//
 	// GET /v1/projects/{project}/loadbalancers/{name}
 	GetLoadBalancer(ctx context.Context, params GetLoadBalancerParams) (*LoadBalancer, error)
+	// GetPlatformRoleBinding implements getPlatformRoleBinding operation.
+	//
+	// GET /v1/platform/rolebindings/{binding}
+	GetPlatformRoleBinding(ctx context.Context, params GetPlatformRoleBindingParams) (*RoleBinding, error)
 	// GetProject implements getProject operation.
 	//
 	// GET /v1/projects/{project}
 	GetProject(ctx context.Context, params GetProjectParams) (*Project, error)
+	// GetProjectRoleBinding implements getProjectRoleBinding operation.
+	//
+	// GET /v1/projects/{project}/rolebindings/{binding}
+	GetProjectRoleBinding(ctx context.Context, params GetProjectRoleBindingParams) (*RoleBinding, error)
 	// ListBackends implements listBackends operation.
 	//
 	// GET /v1/projects/{project}/backends
@@ -62,6 +90,14 @@ type Handler interface {
 	//
 	// GET /v1/projects/{project}/loadbalancers
 	ListLoadBalancers(ctx context.Context, params ListLoadBalancersParams) (*LoadBalancerList, error)
+	// ListPlatformRoleBindings implements listPlatformRoleBindings operation.
+	//
+	// GET /v1/platform/rolebindings
+	ListPlatformRoleBindings(ctx context.Context) (*RoleBindingList, error)
+	// ListProjectRoleBindings implements listProjectRoleBindings operation.
+	//
+	// GET /v1/projects/{project}/rolebindings
+	ListProjectRoleBindings(ctx context.Context, params ListProjectRoleBindingsParams) (*RoleBindingList, error)
 	// ListProjects implements listProjects operation.
 	//
 	// GET /v1/projects

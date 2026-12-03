@@ -144,3 +144,17 @@ func mapSlice[T, U any](items []T, f func(T) U) []U {
 	}
 	return out
 }
+
+func toRoleBinding(b resource.RoleBinding) api.RoleBinding {
+	out := api.RoleBinding{
+		ID:        b.ID,
+		Role:      api.Role(b.Role),
+		Subject:   api.Subject(b.Subject),
+		Revision:  formatRevision(b.Revision),
+		CreatedAt: b.CreatedAt,
+	}
+	if b.Target != "" {
+		out.Target = api.NewOptTarget(api.Target(b.Target))
+	}
+	return out
+}

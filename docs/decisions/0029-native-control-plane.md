@@ -148,12 +148,23 @@ Subscribe(kind, fromRevision) → 有序事件流 | ErrRevisionTooOld（客户�
 - 授权：嵌入 OpenFGA 作为求值引擎（`internal/controlplane/authz`，模型 `model.fga`）。依据：维护者讨论
   （"openfga 的模型可能是对的""与其搞 k8s 的 rbac model 不如同时也研究一下主流 cloud 的 model""如果我们接受
   最终一致性呢？"），以及对 AWS、GCP、Azure、OpenStack、Proxmox VE 授权模型的调研。
-  - 形态参照 GCP IAM（它本身建在 Zanzibar 之上）：IAM policy 挂在项目或单个对象上，内容是角色到主体的
-    bindings，etag 即 revision。角色阶梯 reader ⊂ member ⊂ manager ⊂ admin；另有独立的 `service`（workload
-    写 status）与平台级 `platform:ayatori#admin`，不由"某个项目的 admin"推导全局权限（OpenStack 为此花了约
-    14 年）。不做 deny、边界策略与条件，需要时作为独立一层再评估。
-  - 主体：`user:<OIDC sub>`、`group:<名字>#member`、`workload:<trust domain><path>`（SPIFFE ID 去掉 scheme，
-    OpenFGA 的 id 不允许 `:`）。组成员关系来自 token，检查时作为 contextual tuples 传入，不存储。
+  - 形态参照 k8s RoleBinding 与 Azure role assignment：每条授权是一个独立资源 `{role, subject, target}`，
+    不可修改，同一范围内相同的角色与主体只能绑定一次。一条绑定对应 Terraform 的一个资源与 OpenFGA 的一条
+    tuple，并发修改互不冲突，生效状态落在单条绑定上。
+  - 绑定只放在两处：`/v1/platform/rolebindings` 与 `/v1/projects/{p}/rolebindings`（同 k8s 只在 namespace 中
+    放 RoleBinding）。授予项目中的单个对象用 `target`（`<collection>/<name>`，与对象在项目下的路径相同）表达，
+    项目的列表包括这些绑定，可按 target 过滤。否决在每个对象下挂子集合（Azure 式扩展资源）：每新增一种资源
+    多 4 个端点，"谁能访问这个项目"要逐个对象查询。
+  - 角色是预定义的：view ⊂ edit ⊂ admin（与 k8s 默认角色同名；维护者确认"只读，edit 和 admin 三层基本就
+    够用了"），项目上的角色作用于其中的对象；另有独立的 `service`（只能授予 workload，读取项目中的对象并写
+    status）与平台级 admin，不由"某个项目的 admin"推导全局权限（OpenStack 为此花了约 14 年）。不提供自定义
+    角色：homelab 没有需要自定义权限集合的场景，而 OpenFGA 中的自定义角色要把每条绑定展开为"权限 × 范围"条
+    tuple，改角色定义还要重投射全部引用它的绑定；需要时另加 Role 资源，绑定的形态不变。不做 deny、边界策略与
+    条件，需要时作为独立一层再评估。
+  - 主体：API 上写作 `user:<OIDC sub>`、`group:<组名>` 或 SPIFFE ID；投射为 `user:<sub>`、`group:<名字>#member`、
+    `workload:<trust domain><path>`（SPIFFE ID 去掉 scheme，OpenFGA 的 id 不允许 `:`）。用户以 sub 标识：
+    用户名在删除后可能被重用，同名新用户会继承旧授权；把用户名解析为 sub 由 CLI 与 Terraform provider（data
+    source）负责。组成员关系来自 token，检查时作为 contextual tuples 传入，不存储。
   - 数据源：绑定由 Ayatori 记录，与其他资源同一事务、带审计；投射 reconciler 按 revision 把绑定与对象的结构
     关系（属于哪个项目）写成 tuples。结构关系在检查时也作为 contextual tuples 传入，刚创建的对象不必等投射。
   - 一致性：最终一致。撤销在投射完成后生效；投射滞后（最新绑定 revision 与已投射 revision 之差）作为指标并
@@ -173,6 +184,12 @@ Subscribe(kind, fromRevision) → 有序事件流 | ErrRevisionTooOld（客户�
     - 自写 SQL 求值并保持"以后可换成引擎"：层级不会自然加深，替换不会发生，结果是维护一个自研权限引擎。
     - cedar-go：求值器成熟，但"请求适用哪些绑定"的实体加载要自己写，等于半个关系引擎；稳定 API 没有部分
       求值，list 只能逐对象。
+    - 整体替换的 IAM policy（GCP 形态，`GET/PUT …/iamPolicy`，etag 读改写）：多个修改方并发写时冲突；
+      Terraform 难以表达，GCP 的 provider 为此提供 policy、binding、member 三种互相覆盖的资源。代价是不能原子地
+      整体替换一组授权，homelab 中罕见。
+    - AWS 式策略文档（Action、带通配符的 Resource 与 Condition 附着在身份或资源上）："谁能访问 X"成为策略
+      分析问题（AWS 用 SMT 求解），而投射到各后端恰恰要回答它；通配符与条件也不是关系，用不了 ListObjects
+      与 ListUsers。其表达力服务于大规模多账号委派，homelab 用不上。
     - 检查前等待投射追上（用 revision 自造 zookie）：投射停住时所有请求被拒，包括来修复问题的管理员；
       homelab 主体少，撤销后立刻放入敏感对象的场景罕见。以后需要时可作为检查前的一道闸加入，不改 API 与数据。
 - 审计：每次写入与其审计记录在同一事务中提交；授权拒绝同样记录 {主体, 权限, 对象, 结果}。
@@ -209,7 +226,7 @@ Terraform provider 声明一个 LB。
 **授权引擎 PoC 结果**（2026-12-03，`internal/controlplane/authz` 的集成测试，按种子生成假数据）：
 
 - 语义：8 个项目 × 25 个 LB、30 个用户、6 个组、8 个 workload；31,616 个（主体, 权限, 对象）组合与按设计
-  语义直接计算的期望值逐项一致。改动模型中的继承（平台 admin、项目 reader 到 LB）会被测出。
+  语义直接计算的期望值逐项一致。改动模型中的继承（平台 admin、项目 view 到 LB）会被测出。
 - 项目内 list 延迟：上述规模下，有项目级权限 p50 约 1ms；只有对象级绑定 p50 约 2.5ms。十倍规模（5,000
   个 LB，每项目 100 个）下只有对象级绑定 p50 约 3ms、p95 约 5ms，结果完整。BatchCheck 100 个对象约 0.5–0.8s，
   瓶颈是每次检查的查询扇出，增加连接数无改善。

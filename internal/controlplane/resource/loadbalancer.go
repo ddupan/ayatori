@@ -261,6 +261,9 @@ func (s *Store) RemoveLoadBalancer(ctx context.Context, project, name string, ui
 		if _, err := tx.Exec(ctx, `DELETE FROM load_balancers WHERE project = $1 AND name = $2`, project, name); err != nil {
 			return err
 		}
+		if err := dropRoleBindings(ctx, tx, loadBalancerScope(project, name)); err != nil {
+			return err
+		}
 		return record(tx, KindLoadBalancer, store.Deleted, current.Meta.key(), current)
 	})
 	return err

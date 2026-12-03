@@ -29,17 +29,16 @@ type role int
 
 const (
 	none role = iota
-	reader
-	member
-	manager
+	view
+	edit
 	admin
 )
 
-var roleNames = [...]string{"", "reader", "member", "manager", "admin"}
+var roleNames = [...]string{"", "view", "edit", "admin"}
 
 type binding struct {
-	role   role
-	member string
+	role    role
+	subject string
 }
 
 type size struct{ projects, lbsPerProject, users, groups, workloads int }
@@ -96,7 +95,7 @@ func generate(seed uint64, s size) *world {
 		project := fmt.Sprintf("p%d", p)
 		w.projects = append(w.projects, project)
 		for range 1 + rng.IntN(4) {
-			w.projectBinds[project] = append(w.projectBinds[project], binding{role(1 + rng.IntN(4)), subject(true)})
+			w.projectBinds[project] = append(w.projectBinds[project], binding{role(1 + rng.IntN(3)), subject(true)})
 		}
 		if rng.IntN(2) == 0 {
 			w.services[project] = append(w.services[project], workloadSubject(w.workloads[rng.IntN(len(w.workloads))]))
@@ -105,7 +104,7 @@ func generate(seed uint64, s size) *world {
 			name := fmt.Sprintf("lb%d", n)
 			w.lbs[project] = append(w.lbs[project], name)
 			if rng.IntN(10) == 0 {
-				r := []role{reader, member, admin}[rng.IntN(3)]
+				r := role(1 + rng.IntN(3))
 				w.lbBinds[project+"/"+name] = append(w.lbBinds[project+"/"+name], binding{r, subject(false)})
 			}
 		}
@@ -153,7 +152,7 @@ func (w *world) tuples() []authz.Tuple {
 	for _, p := range w.projects {
 		out = append(out, projectStructure(p)...)
 		for _, b := range w.projectBinds[p] {
-			out = append(out, authz.Tuple{User: b.member, Relation: "grant_" + roleNames[b.role], Object: "project:" + p})
+			out = append(out, authz.Tuple{User: b.subject, Relation: "grant_" + roleNames[b.role], Object: "project:" + p})
 		}
 		for _, s := range w.services[p] {
 			out = append(out, authz.Tuple{User: s, Relation: service, Object: "project:" + p})
@@ -161,7 +160,7 @@ func (w *world) tuples() []authz.Tuple {
 		for _, n := range w.lbs[p] {
 			out = append(out, authz.Tuple{User: "project:" + p, Relation: "project", Object: lbObject(p, n)})
 			for _, b := range w.lbBinds[p+"/"+n] {
-				out = append(out, authz.Tuple{User: b.member, Relation: "grant_" + roleNames[b.role], Object: lbObject(p, n)})
+				out = append(out, authz.Tuple{User: b.subject, Relation: "grant_" + roleNames[b.role], Object: lbObject(p, n)})
 			}
 		}
 	}
@@ -182,7 +181,7 @@ func identities(p authz.Principal) []string {
 func strongest(ids []string, binds []binding) role {
 	best := none
 	for _, b := range binds {
-		if slices.Contains(ids, b.member) {
+		if slices.Contains(ids, b.subject) {
 			best = max(best, b.role)
 		}
 	}
@@ -202,7 +201,7 @@ func (w *world) lbRole(ids []string, project, name string) role {
 	return max(w.projectRole(ids, project), strongest(ids, w.lbBinds[project+"/"+name]))
 }
 
-var projectRelations = []string{canGet, "can_list_loadbalancers", "can_create_loadbalancer", "can_set_iam_policy"}
+var projectRelations = []string{canGet, "can_list_loadbalancers", "can_create_loadbalancer", "can_manage_role_bindings"}
 
 var lbRelations = []string{canGet, "can_update", "can_delete", "can_update_status"}
 
@@ -210,12 +209,12 @@ func (w *world) expectProject(p authz.Principal, relation, project string) bool 
 	r := w.projectRole(identities(p), project)
 	switch relation {
 	case canGet:
-		return r >= reader
+		return r >= view
 	case "can_list_loadbalancers":
-		return r >= reader || slices.Contains(w.services[project], p.Subject)
+		return r >= view || slices.Contains(w.services[project], p.Subject)
 	case "can_create_loadbalancer":
-		return r >= member
-	case "can_set_iam_policy":
+		return r >= edit
+	case "can_manage_role_bindings":
 		return r >= admin
 	}
 	panic(relation)
@@ -226,9 +225,9 @@ func (w *world) expectLB(p authz.Principal, relation, project, name string) bool
 	isService := slices.Contains(w.services[project], p.Subject)
 	switch relation {
 	case canGet:
-		return r >= reader || isService
+		return r >= view || isService
 	case "can_update":
-		return r >= member
+		return r >= edit
 	case "can_delete":
 		return r >= admin
 	case "can_update_status":

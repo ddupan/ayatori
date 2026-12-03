@@ -18,8 +18,11 @@ import (
 )
 
 var regexMap = map[string]ogenregex.Regexp{
-	"^/":                              ogenregex.MustCompile("^/"),
-	"^[a-z0-9]([-a-z0-9]*[a-z0-9])?$": ogenregex.MustCompile("^[a-z0-9]([-a-z0-9]*[a-z0-9])?$"),
+	"^(user:[^\\s:#]+|group:[^\\s:#]+|spiffe://[^\\s#]+)$": ogenregex.MustCompile("^(user:[^\\s:#]+|group:[^\\s:#]+|spiffe://[^\\s#]+)$"),
+	"^/":                                     ogenregex.MustCompile("^/"),
+	"^[a-z0-9]([-a-z0-9]*[a-z0-9])?$":        ogenregex.MustCompile("^[a-z0-9]([-a-z0-9]*[a-z0-9])?$"),
+	"^[a-z]+$":                               ogenregex.MustCompile("^[a-z]+$"),
+	"^[a-z]+/[a-z0-9]([-a-z0-9]*[a-z0-9])?$": ogenregex.MustCompile("^[a-z]+/[a-z0-9]([-a-z0-9]*[a-z0-9])?$"),
 }
 var (
 	// Allocate option closure once.
