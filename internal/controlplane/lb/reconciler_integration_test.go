@@ -15,6 +15,8 @@ import (
 
 	api "go.ddupan.top/ayatori/api/controlplane"
 	"go.ddupan.top/ayatori/internal/controlplane/app"
+	"go.ddupan.top/ayatori/internal/controlplane/authn"
+	"go.ddupan.top/ayatori/internal/controlplane/authn/authntest"
 	"go.ddupan.top/ayatori/internal/controlplane/lb"
 	"go.ddupan.top/ayatori/internal/loadbalancer/adapter/powerdns"
 	"go.ddupan.top/ayatori/internal/loadbalancer/domain/address"
@@ -26,6 +28,8 @@ const (
 	team     = "team"
 	web      = "web"
 	vip      = "10.62.0.2"
+	audience = "ayatori-test"
+	admin    = "admin"
 	hostname = web + "." + team + "." + zoneName
 )
 
@@ -53,7 +57,9 @@ func run(t *testing.T, dsn string, dns lb.DNS) *controlPlane {
 	if dns != nil {
 		options.DNS = dns
 	}
+	users := authntest.NewIssuer(t)
 	a, err := app.New(t.Context(), app.Config{DSN: dsn, Pool: pool, LoadBalancer: options,
+		Authentication: authn.Config{Audience: audience, Users: users.Config()}, Admins: []string{"user:" + admin},
 		Logger: slog.New(slog.DiscardHandler)})
 	if err != nil {
 		t.Fatal("app:", err)
@@ -78,7 +84,8 @@ func run(t *testing.T, dsn string, dns lb.DNS) *controlPlane {
 		a.Close()
 	}
 	t.Cleanup(stop)
-	client, err := api.NewClient(srv.URL, api.WithClient(srv.Client()))
+	token := authntest.Bearer(users.Token(t, authntest.Claims{Subject: admin, Audience: audience, Expiry: time.Now().Add(time.Hour)}))
+	client, err := api.NewClient(srv.URL, token, api.WithClient(srv.Client()))
 	if err != nil {
 		t.Fatal("client:", err)
 	}

@@ -14,6 +14,10 @@ type platform
   relations
     define grant_admin: [user, workload, group#member]
     define admin: grant_admin
+    # 列出全部项目；其他主体只看到自己能读取的项目。
+    define can_list_projects: admin
+    define can_create_project: admin
+    define can_manage_role_bindings: admin
 
 type project
   relations
@@ -26,8 +30,13 @@ type project
     define edit: grant_edit or admin
     define view: grant_view or edit
     define can_get: view
+    # 项目只由平台 admin 删除：项目是授权边界，与创建对称。
+    define can_delete: admin from platform
     define can_list_loadbalancers: view or service
     define can_create_loadbalancer: edit
+    # Backend 不能单独授予，读写都按项目。
+    define can_read_backends: view or service
+    define can_write_backends: edit
     define can_manage_role_bindings: admin
 
 type loadbalancer

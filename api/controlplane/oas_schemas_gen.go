@@ -191,6 +191,31 @@ func (s *BackendSpecProxyProtocol) UnmarshalText(data []byte) error {
 	}
 }
 
+type Bearer struct {
+	Token string
+	Roles []string
+}
+
+// GetToken returns the value of Token.
+func (s *Bearer) GetToken() string {
+	return s.Token
+}
+
+// GetRoles returns the value of Roles.
+func (s *Bearer) GetRoles() []string {
+	return s.Roles
+}
+
+// SetToken sets the value of Token.
+func (s *Bearer) SetToken(val string) {
+	s.Token = val
+}
+
+// SetRoles sets the value of Roles.
+func (s *Bearer) SetRoles(val []string) {
+	s.Roles = val
+}
+
 // Ref: #/components/schemas/CreateBackend
 type CreateBackend struct {
 	Name Name        `json:"name"`

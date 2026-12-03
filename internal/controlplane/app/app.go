@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"sync"
 
+	"go.ddupan.top/ayatori/internal/controlplane/authn"
 	"go.ddupan.top/ayatori/internal/controlplane/authz"
 	"go.ddupan.top/ayatori/internal/controlplane/broker"
 	"go.ddupan.top/ayatori/internal/controlplane/lb"
@@ -27,7 +28,11 @@ type Config struct {
 	Broker       broker.Options
 	Reconcile    reconcile.Options
 	Projection   projection.Options
-	Logger       *slog.Logger
+	// Authentication 是受信任的 token 签发方与环境的 audience。
+	Authentication authn.Config
+	// Admins 是始终拥有全部权限的主体（如 group:ayatori-admins），见 server.Options。
+	Admins []string
+	Logger *slog.Logger
 }
 
 type App struct {
@@ -48,6 +53,10 @@ func New(ctx context.Context, config Config) (*App, error) {
 	config.Broker.Logger = config.Logger
 	config.Reconcile.Logger = config.Logger
 	config.Projection.Logger = config.Logger
+	authenticator, err := authn.New(config.Authentication)
+	if err != nil {
+		return nil, err
+	}
 	db, err := store.Open(ctx, config.DSN)
 	if err != nil {
 		return nil, err
@@ -64,7 +73,9 @@ func New(ctx context.Context, config Config) (*App, error) {
 		a.Close()
 		return nil, err
 	}
-	if a.Handler, err = server.New(resources, a.changes, config.Logger); err != nil {
+	if a.Handler, err = server.New(resources, a.changes, server.Options{
+		Authenticator: authenticator, Authorizer: engine, Admins: config.Admins, Logger: config.Logger,
+	}); err != nil {
 		a.Close()
 		return nil, err
 	}

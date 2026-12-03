@@ -23,6 +23,11 @@ const (
 	cloudProvider = "spiffe://lab.example.test/ns/ayatori/sa/cloud-provider"
 	webTarget     = "loadbalancers/web"
 	viewRole      = "view"
+	editRole      = "edit"
+	adminRole     = "admin"
+	serviceRole   = "service"
+	otherProject  = "other"
+	missing       = "missing"
 )
 
 // bind 在项目 team 中授予角色；target 为空时授予整个项目。
@@ -77,7 +82,8 @@ func post(t *testing.T, c *testServer, path, body string) int {
 		t.Fatal(err)
 	}
 	req.Header.Set("Content-Type", "application/json")
-	resp, err := http.DefaultClient.Do(req)
+	req.Header.Set("Authorization", "Bearer "+c.userToken(t, root))
+	resp, err := c.http.Do(req)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -88,7 +94,7 @@ func post(t *testing.T, c *testServer, path, body string) int {
 func TestRoleBindingLifecycle(t *testing.T) {
 	c := start(t, broker.Options{})
 	mustCreateProject(t, c, team)
-	mustCreateProject(t, c, "other")
+	mustCreateProject(t, c, otherProject)
 	ctx := t.Context()
 
 	mustCreateLB(t, c, team, web, "")
@@ -96,8 +102,8 @@ func TestRoleBindingLifecycle(t *testing.T) {
 		t.Fatalf("new project has bindings: %v", got)
 	}
 	view := mustBind(t, c, "", viewRole, alice)
-	mustBind(t, c, "", "edit", "group:ops")
-	mustBind(t, c, "", "service", cloudProvider)
+	mustBind(t, c, "", editRole, "group:ops")
+	mustBind(t, c, "", serviceRole, cloudProvider)
 	onWeb := mustBind(t, c, webTarget, viewRole, alice)
 	_, err := bind(t, c, "", viewRole, alice)
 	wantStatus(t, err, http.StatusConflict)
@@ -123,9 +129,9 @@ func TestRoleBindingLifecycle(t *testing.T) {
 		t.Fatalf("get: %+v %v", got, err)
 	}
 	// 绑定只能经它的范围访问。
-	_, err = c.GetProjectRoleBinding(ctx, api.GetProjectRoleBindingParams{Project: "other", Binding: view.ID})
+	_, err = c.GetProjectRoleBinding(ctx, api.GetProjectRoleBindingParams{Project: otherProject, Binding: view.ID})
 	wantStatus(t, err, http.StatusNotFound)
-	err = c.DeleteProjectRoleBinding(ctx, api.DeleteProjectRoleBindingParams{Project: "other", Binding: view.ID})
+	err = c.DeleteProjectRoleBinding(ctx, api.DeleteProjectRoleBindingParams{Project: otherProject, Binding: view.ID})
 	wantStatus(t, err, http.StatusNotFound)
 
 	if err := c.DeleteProjectRoleBinding(ctx, api.DeleteProjectRoleBindingParams{Project: team, Binding: view.ID}); err != nil {
@@ -139,7 +145,7 @@ func TestRoleBindingLifecycle(t *testing.T) {
 	// 删除后可以重新授予同一角色。
 	mustBind(t, c, "", viewRole, alice)
 
-	platform, err := c.CreatePlatformRoleBinding(ctx, &api.CreatePlatformRoleBinding{Role: "admin", Subject: "group:platform-admins"})
+	platform, err := c.CreatePlatformRoleBinding(ctx, &api.CreatePlatformRoleBinding{Role: adminRole, Subject: "group:platform-admins"})
 	if err != nil {
 		t.Fatal("platform binding:", err)
 	}
@@ -160,9 +166,9 @@ func TestRoleBindingRejectsWhatTheScopeCannotGrant(t *testing.T) {
 		target, role, subject string
 	}{
 		{"unknown role on a project", "", "owner", alice},
-		{"service granted to a user", "", "service", alice},
+		{"service granted to a user", "", serviceRole, alice},
 		{"invalid SPIFFE ID", "", viewRole, "spiffe://Lab.Example/x"},
-		{"service on a load balancer", webTarget, "service", cloudProvider},
+		{"service on a load balancer", webTarget, serviceRole, cloudProvider},
 		{"unknown collection", "backends/b", viewRole, alice},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -224,7 +230,7 @@ func TestRoleBindingsLiveAndDieWithTheirScope(t *testing.T) {
 	if _, err := c.DeleteLoadBalancer(ctx, api.DeleteLoadBalancerParams{Project: team, Name: web}); err != nil {
 		t.Fatal("delete:", err)
 	}
-	_, err = bind(t, c, webTarget, "edit", alice)
+	_, err = bind(t, c, webTarget, editRole, alice)
 	wantStatus(t, err, http.StatusConflict)
 	if got := projectBindings(t, c, webTarget); len(got) != 1 {
 		t.Fatalf("bindings of a load balancer being deleted: %v", got)
@@ -265,7 +271,7 @@ func TestRoleBindingChangesAreRecorded(t *testing.T) {
 	if err := c.DeleteProjectRoleBinding(ctx, api.DeleteProjectRoleBindingParams{Project: team, Binding: first.ID}); err != nil {
 		t.Fatal(err)
 	}
-	second := mustBind(t, c, "", "edit", alice)
+	second := mustBind(t, c, "", editRole, alice)
 	if err := c.DeleteProject(ctx, api.DeleteProjectParams{Project: team}); err != nil {
 		t.Fatal(err)
 	}
