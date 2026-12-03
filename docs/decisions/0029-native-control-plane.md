@@ -159,10 +159,12 @@ Subscribe(kind, fromRevision) → 有序事件流 | ErrRevisionTooOld（客户�
   - 一致性：最终一致。撤销在投射完成后生效；投射滞后（最新绑定 revision 与已投射 revision 之差）作为指标并
     告警，绑定的 status 公布是否已生效；token 中的组在 token 过期前不随 IdP 变化。先例：AWS 不承诺上限，GCP
     通常 2–7 分钟，Azure 最多 10 分钟，OpenStack 各服务缓存 token 验证结果 300s。
-  - list：先在项目上检查 list 权限，通过则返回项目内全部对象；否则用 ListObjects 取可见对象再与项目求交。
-    OpenFGA 在达到结果上限或截止时间时静默返回截断结果，`authz.Engine` 把这两种情况报告为错误（fail
-    closed），上限提高到 100000。BatchCheck 只用于少量对象：每次检查沿角色阶梯与继承链扇出多次元组查询。
-    watch 对每个事件单独检查。
+  - list：API 只在项目内列出对象并分页，不提供跨项目列出全部资源的接口（管理员同样如此）。先在项目上检查
+    list 权限，通过则从控制面数据库分页返回；否则用 ListObjects 取主体凭对象级绑定（模型中的 `granted`，不含
+    项目级继承）可见的对象，再与项目求交，结果规模等于该主体的对象级绑定数。因此保留 OpenFGA 的默认上限
+    （1000 条、3s）。OpenFGA 达到上限或截止时间时静默返回截断结果，`authz.Engine` 把它报告为错误（fail
+    closed）。BatchCheck 只用于少量对象：每次检查沿角色阶梯与继承链扇出多次元组查询。watch 对每个事件单独
+    检查。
   - OpenFGA 的表与它的 goose 版本表放在独立的 `openfga` schema，否则与控制面共用 `goose_db_version`；迁移由
     我们的 goose provider 执行 OpenFGA 随版本发布的 SQL，不用它的 migrate 包（会链接 MySQL 与 SQLite 驱动）。
   - 否决：
@@ -208,10 +210,11 @@ Terraform provider 声明一个 LB。
 
 - 语义：8 个项目 × 25 个 LB、30 个用户、6 个组、8 个 workload；31,616 个（主体, 权限, 对象）组合与按设计
   语义直接计算的期望值逐项一致。改动模型中的继承（平台 admin、项目 reader 到 LB）会被测出。
-- list 延迟：上述规模下，有项目级权限 p50 约 1ms；只有对象级绑定 p50 约 4ms。十倍规模（5,000 个 LB）下
-  对象级 p50 13ms、p95 31ms，平台 admin 列出全部 5,000 个约 200ms，结果完整。BatchCheck 100 个对象约 0.8s，
+- 项目内 list 延迟：上述规模下，有项目级权限 p50 约 1ms；只有对象级绑定 p50 约 2.5ms。十倍规模（5,000
+  个 LB，每项目 100 个）下只有对象级绑定 p50 约 3ms、p95 约 5ms，结果完整。BatchCheck 100 个对象约 0.5–0.8s，
   瓶颈是每次检查的查询扇出，增加连接数无改善。
-- OpenFGA 默认上限 1000 时 ListObjects 静默截断（5,000 个只返回 1,000），Engine 报告为错误。
+- 截断：跨项目按 `can_get` 做 ListObjects 时，能读多个大项目的主体会超过默认上限（平台 admin 在十倍规模下
+  只拿到 5,000 个中的 1,000 个，不报错）；Engine 把它报告为错误。按 `granted` 列出则不受影响。
 - 撤销：删除 tuple 后下一次检查即拒绝（OpenFGA 默认不缓存）。
 - 代价：strip 后的二进制 19.7MB → 31.3MB；新增直接依赖 openfga、openfga/api、openfga/language。
 - 测量条件：本机 Docker PostgreSQL，`SELECT 1` 往返约 0.12ms；生产库经网络时，查询扇出会放大延迟。
