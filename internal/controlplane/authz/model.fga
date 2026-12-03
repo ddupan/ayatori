@@ -1,0 +1,39 @@
+model
+  schema 1.1
+
+type user
+
+type workload
+
+type group
+  relations
+    define member: [user, workload]
+
+type platform
+  relations
+    define admin: [user, workload, group#member]
+
+type project
+  relations
+    define platform: [platform]
+    define admin: [user, workload, group#member] or admin from platform
+    define manager: [user, workload, group#member] or admin
+    define member: [user, workload, group#member] or manager
+    define reader: [user, workload, group#member] or member
+    define service: [workload]
+    define can_get: reader
+    define can_list_loadbalancers: reader
+    define can_create_loadbalancer: member
+    define can_set_iam_policy: admin
+
+type loadbalancer
+  relations
+    define project: [project]
+    define admin: [user, workload, group#member] or admin from project
+    define member: [user, workload, group#member] or admin or member from project
+    define reader: [user, workload, group#member] or member or reader from project
+    define service: service from project
+    define can_get: reader or service
+    define can_update: member
+    define can_delete: admin
+    define can_update_status: service
