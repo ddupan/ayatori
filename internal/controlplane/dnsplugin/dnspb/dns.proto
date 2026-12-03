@@ -1,0 +1,45 @@
+// 主进程与 powerdns reconciler 子进程之间的契约（ADR-0029「进程模型」）。两端是同一二进制，
+// 随同一版本发布；子进程只做 I/O，返回观察到的事实。
+syntax = "proto3";
+
+package ayatori.controlplane.dns.v1;
+
+option go_package = "go.ddupan.top/ayatori/internal/controlplane/dnsplugin/dnspb";
+
+// DNS 维护 Ayatori 独占 zone 中的 A 记录。Configure 之前的调用返回 FAILED_PRECONDITION。
+service DNS {
+  // Configure 交付后端地址与凭据；凭据只经此传给子进程，不经环境变量或命令行。
+  rpc Configure(ConfigureRequest) returns (ConfigureResponse);
+  rpc Record(RecordRequest) returns (RecordResponse);
+  rpc Publish(PublishRequest) returns (PublishResponse);
+  rpc Remove(RemoveRequest) returns (RemoveResponse);
+}
+
+message ConfigureRequest {
+  string url = 1;
+  string api_key = 2;
+  string zone = 3;
+}
+
+message ConfigureResponse {}
+
+message RecordRequest {
+  string name = 1;
+}
+
+message RecordResponse {
+  repeated string addresses = 1;
+}
+
+message PublishRequest {
+  string name = 1;
+  string address = 2;
+}
+
+message PublishResponse {}
+
+message RemoveRequest {
+  string name = 1;
+}
+
+message RemoveResponse {}

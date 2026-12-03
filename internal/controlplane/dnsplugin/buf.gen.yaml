@@ -1,0 +1,9 @@
+# 由 make generate-controlplane-proto 使用；插件从 bin/ 取固定版本。
+version: v2
+plugins:
+  - local: protoc-gen-go
+    out: .
+    opt: paths=source_relative
+  - local: protoc-gen-go-grpc
+    out: .
+    opt: paths=source_relative
