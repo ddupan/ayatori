@@ -206,6 +206,7 @@ KUSTOMIZE ?= $(LOCALBIN)/kustomize
 CONTROLLER_GEN ?= $(LOCALBIN)/controller-gen
 GOLANGCI_LINT = $(LOCALBIN)/golangci-lint
 OAPI_CODEGEN ?= $(LOCALBIN)/oapi-codegen
+OGEN ?= $(LOCALBIN)/ogen
 
 ## Tool Versions
 # renovate: datasource=go depName=sigs.k8s.io/kustomize/kustomize/v5
@@ -231,6 +232,8 @@ ENVTEST_ASSETS = $(LOCALBIN)/k8s/$(ENVTEST_K8S_VERSION)-$(shell go env GOOS)-$(s
 GOLANGCI_LINT_VERSION ?= v2.15.0
 # renovate: datasource=go depName=github.com/oapi-codegen/oapi-codegen/v2
 OAPI_CODEGEN_VERSION ?= v2.9.0
+# renovate: datasource=go depName=github.com/ogen-go/ogen
+OGEN_VERSION ?= v1.27.0
 # 与 LB 主机部署的 dataplaneapi 版本一致；升级时同时更新校验和并重新生成。
 DATAPLANEAPI_VERSION ?= v3.4.3
 DATAPLANEAPI_SPEC_SHA256 ?= 035a0dc6f44251fdf5c5b5a32bd62827c027c238a774888b899f1b6bce20a566
@@ -266,6 +269,16 @@ generate-dataplaneapi: oapi-codegen ## 从固定版本的 Data Plane API spec �
 	echo "$(DATAPLANEAPI_SPEC_SHA256)  $$spec" | sha256sum -c - && \
 	sed -E '/^\s*x-go-type: /d; /^\s*x-go-type-import:/{N;d}' "$$spec" > "$$spec.local" && \
 	"$(OAPI_CODEGEN)" -config internal/loadbalancer/adapter/haproxy/dataplaneapi/oapi-codegen.yaml "$$spec.local"
+
+.PHONY: ogen
+ogen: $(OGEN) ## Download ogen locally if necessary.
+$(OGEN): $(LOCALBIN)
+	$(call go-install-tool,$(OGEN),github.com/ogen-go/ogen/cmd/ogen,$(OGEN_VERSION))
+
+# 原生控制面 API（ADR-0029）用 ogen：校验按契约生成，服务端与客户端都支持 SSE 与 Last-Event-ID 续传。
+.PHONY: generate-controlplane-api
+generate-controlplane-api: ogen ## 从 api/controlplane/openapi.yaml 生成控制面服务端与客户端。
+	"$(OGEN)" -target api/controlplane -package controlplane -clean api/controlplane/openapi.yaml
 
 .PHONY: golangci-lint
 golangci-lint: $(GOLANGCI_LINT) ## Download golangci-lint locally if necessary.

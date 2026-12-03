@@ -1,0 +1,567 @@
+openapi: 3.0.3
+info:
+  title: Ayatori control plane
+  version: v1
+  description: |
+    Ayatori 原生控制面 API（ADR-0029）。
+
+    revision 是不透明令牌：客户端只能原样回传（If-Match、watch 的起点），不能比较或运算。
+paths:
+  /v1/projects:
+    get:
+      operationId: listProjects
+      responses:
+        default:
+          $ref: "#/components/responses/Problem"
+        "200":
+          description: 全部项目。
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProjectList"
+    post:
+      operationId: createProject
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateProject"
+      responses:
+        default:
+          $ref: "#/components/responses/Problem"
+        "201":
+          description: 已创建。
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Project"
+  /v1/projects/{project}:
+    parameters:
+      - $ref: "#/components/parameters/Project"
+    get:
+      operationId: getProject
+      responses:
+        default:
+          $ref: "#/components/responses/Problem"
+        "200":
+          description: 项目。
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Project"
+    delete:
+      operationId: deleteProject
+      description: 项目中仍有资源时拒绝（409）。
+      parameters:
+        - $ref: "#/components/parameters/IfMatch"
+      responses:
+        default:
+          $ref: "#/components/responses/Problem"
+        "204":
+          description: 已删除。
+
+  /v1/projects/{project}/backends:
+    parameters:
+      - $ref: "#/components/parameters/Project"
+    get:
+      operationId: listBackends
+      responses:
+        default:
+          $ref: "#/components/responses/Problem"
+        "200":
+          description: 项目中的全部 Backend。
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BackendList"
+    post:
+      operationId: createBackend
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateBackend"
+      responses:
+        default:
+          $ref: "#/components/responses/Problem"
+        "201":
+          description: 已创建。
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Backend"
+  /v1/projects/{project}/backends/{name}:
+    parameters:
+      - $ref: "#/components/parameters/Project"
+      - $ref: "#/components/parameters/Name"
+    get:
+      operationId: getBackend
+      responses:
+        default:
+          $ref: "#/components/responses/Problem"
+        "200":
+          description: Backend。
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Backend"
+    put:
+      operationId: replaceBackend
+      parameters:
+        - $ref: "#/components/parameters/IfMatch"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ReplaceBackend"
+      responses:
+        default:
+          $ref: "#/components/responses/Problem"
+        "200":
+          description: 已更新。
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Backend"
+    delete:
+      operationId: deleteBackend
+      description: 引用它的端口随后拒绝连接。
+      parameters:
+        - $ref: "#/components/parameters/IfMatch"
+      responses:
+        default:
+          $ref: "#/components/responses/Problem"
+        "204":
+          description: 已删除。
+
+  /v1/projects/{project}/loadbalancers:
+    parameters:
+      - $ref: "#/components/parameters/Project"
+    get:
+      operationId: listLoadBalancers
+      responses:
+        default:
+          $ref: "#/components/responses/Problem"
+        "200":
+          description: 项目中的全部 LoadBalancer。
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LoadBalancerList"
+    post:
+      operationId: createLoadBalancer
+      description: |
+        VIP 与对象在同一事务中分配：请求的地址已被占用时返回 409，不在地址池内时返回 422，
+        地址池耗尽时返回 409。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateLoadBalancer"
+      responses:
+        default:
+          $ref: "#/components/responses/Problem"
+        "201":
+          description: 已创建，status.address 为分配的 VIP。
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LoadBalancer"
+  /v1/projects/{project}/loadbalancers:watch:
+    parameters:
+      - $ref: "#/components/parameters/Project"
+    get:
+      operationId: watchLoadBalancers
+      description: |
+        从 revision（通常取自 list）之后推送项目中 LoadBalancer 的变更；单对象有序，与 list 衔接不漏。
+        断线重连时 Last-Event-ID 优先于 revision。起点已不在保留范围内时返回 410，客户端应重新 list。
+      parameters:
+        - name: revision
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: Last-Event-ID
+          in: header
+          required: false
+          schema:
+            type: string
+      responses:
+        default:
+          $ref: "#/components/responses/Problem"
+        "200":
+          description: 变更流；每个事件的 id 可作为重连起点。
+          content:
+            text/event-stream:
+              x-ogen-sse-event-shape: full
+              schema:
+                $ref: "#/components/schemas/LoadBalancerEvent"
+  /v1/projects/{project}/loadbalancers/{name}:
+    parameters:
+      - $ref: "#/components/parameters/Project"
+      - $ref: "#/components/parameters/Name"
+    get:
+      operationId: getLoadBalancer
+      responses:
+        default:
+          $ref: "#/components/responses/Problem"
+        "200":
+          description: LoadBalancer。
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LoadBalancer"
+    put:
+      operationId: replaceLoadBalancer
+      description: address 不可变；删除中的对象不可修改（409）。
+      parameters:
+        - $ref: "#/components/parameters/IfMatch"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ReplaceLoadBalancer"
+      responses:
+        default:
+          $ref: "#/components/responses/Problem"
+        "200":
+          description: 已更新。
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LoadBalancer"
+    delete:
+      operationId: deleteLoadBalancer
+      description: |
+        对象进入删除流程（metadata.deletionRequestedAt），在各主机与 DNS 清理完成后消失，VIP 随之释放。
+      parameters:
+        - $ref: "#/components/parameters/IfMatch"
+      responses:
+        default:
+          $ref: "#/components/responses/Problem"
+        "202":
+          description: 删除已开始。
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LoadBalancer"
+
+components:
+  parameters:
+    Project:
+      name: project
+      in: path
+      required: true
+      schema:
+        $ref: "#/components/schemas/Name"
+    Name:
+      name: name
+      in: path
+      required: true
+      schema:
+        $ref: "#/components/schemas/Name"
+    IfMatch:
+      name: If-Match
+      in: header
+      required: false
+      description: 对象的 metadata.revision；不一致时返回 412。
+      schema:
+        type: string
+
+  responses:
+    Problem:
+      description: 错误（RFC 9457）。
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
+
+  schemas:
+    Name:
+      description: DNS label；LoadBalancer 与项目的名称会成为主机名的一部分。
+      type: string
+      minLength: 1
+      maxLength: 63
+      pattern: "^[a-z0-9]([-a-z0-9]*[a-z0-9])?$"
+
+    Problem:
+      type: object
+      required: [title, status]
+      properties:
+        type:
+          type: string
+        title:
+          type: string
+        status:
+          type: integer
+        detail:
+          type: string
+
+    Metadata:
+      type: object
+      required: [name, uid, revision, createdAt]
+      properties:
+        name:
+          $ref: "#/components/schemas/Name"
+        project:
+          $ref: "#/components/schemas/Name"
+        uid:
+          type: string
+          format: uuid
+          description: 区分同名重建的对象。
+        revision:
+          type: string
+          description: 最近一次写入的 revision，用于 If-Match。
+        generation:
+          type: integer
+          format: int64
+          description: spec 每次变化加一。
+        createdAt:
+          type: string
+          format: date-time
+        deletionRequestedAt:
+          type: string
+          format: date-time
+
+    Project:
+      type: object
+      required: [metadata]
+      properties:
+        metadata:
+          $ref: "#/components/schemas/Metadata"
+    ProjectList:
+      type: object
+      required: [items, revision]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/Project"
+        revision:
+          type: string
+    CreateProject:
+      type: object
+      required: [name]
+      properties:
+        name:
+          $ref: "#/components/schemas/Name"
+
+    Duration:
+      description: Go duration，例如 30s、1h。
+      type: string
+      format: duration
+
+    BackendSpec:
+      type: object
+      properties:
+        endpoints:
+          description: 整组替换；为空时引用它的端口拒绝连接。
+          type: array
+          maxItems: 64
+          items:
+            $ref: "#/components/schemas/Endpoint"
+        proxyProtocol:
+          description: 向后端发送 PROXY 头以传递客户端地址；健康检查同样携带。
+          type: string
+          enum: [None, V1, V2]
+          default: None
+        drainTimeout:
+          description: endpoint 被移出后保留已有连接的上限。
+          allOf:
+            - $ref: "#/components/schemas/Duration"
+          default: 30s
+        healthCheck:
+          $ref: "#/components/schemas/HealthCheck"
+    Endpoint:
+      type: object
+      required: [address, port]
+      properties:
+        address:
+          description: IP 地址或 DNS 名称；DNS 名称由数据面周期解析。
+          type: string
+          minLength: 1
+          maxLength: 253
+        port:
+          $ref: "#/components/schemas/Port"
+    Port:
+      type: integer
+      format: int32
+      minimum: 1
+      maximum: 65535
+    HealthCheck:
+      description: |
+        决定 endpoint 是否接收新连接。省略时按各字段默认值以 TCP 探测各 endpoint 自身端口。HTTP 检查必须给出 path；
+        timeout 不得超过 interval。
+      type: object
+      properties:
+        type:
+          type: string
+          enum: [TCP, HTTP]
+          default: TCP
+        port:
+          description: 覆盖探测端口；省略时使用各 endpoint 自身端口。
+          allOf:
+            - $ref: "#/components/schemas/Port"
+        path:
+          type: string
+          maxLength: 1024
+          pattern: "^/"
+        expectedStatuses:
+          description: 省略时期望 200。
+          type: array
+          maxItems: 8
+          uniqueItems: true
+          items:
+            type: integer
+            format: int32
+            minimum: 100
+            maximum: 599
+        interval:
+          allOf:
+            - $ref: "#/components/schemas/Duration"
+          default: 5s
+        timeout:
+          allOf:
+            - $ref: "#/components/schemas/Duration"
+          default: 3s
+        healthyThreshold:
+          type: integer
+          format: int32
+          minimum: 1
+          maximum: 10
+          default: 2
+        unhealthyThreshold:
+          type: integer
+          format: int32
+          minimum: 1
+          maximum: 10
+          default: 3
+    Backend:
+      type: object
+      required: [metadata, spec]
+      properties:
+        metadata:
+          $ref: "#/components/schemas/Metadata"
+        spec:
+          $ref: "#/components/schemas/BackendSpec"
+    BackendList:
+      type: object
+      required: [items, revision]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/Backend"
+        revision:
+          type: string
+    CreateBackend:
+      type: object
+      required: [name, spec]
+      properties:
+        name:
+          $ref: "#/components/schemas/Name"
+        spec:
+          $ref: "#/components/schemas/BackendSpec"
+    ReplaceBackend:
+      type: object
+      required: [spec]
+      properties:
+        spec:
+          $ref: "#/components/schemas/BackendSpec"
+
+    LoadBalancerSpec:
+      type: object
+      required: [ports]
+      properties:
+        address:
+          description: 请求池内指定的 VIP；省略时自动分配。不可变。
+          type: string
+          format: ipv4
+        ports:
+          type: array
+          minItems: 1
+          maxItems: 16
+          items:
+            $ref: "#/components/schemas/LoadBalancerPort"
+    LoadBalancerPort:
+      description: VIP 上的一个 TCP 端口；端口号在同一 LoadBalancer 内唯一。
+      type: object
+      required: [port, backendRef]
+      properties:
+        name:
+          $ref: "#/components/schemas/Name"
+        port:
+          $ref: "#/components/schemas/Port"
+        backendRef:
+          $ref: "#/components/schemas/BackendRef"
+        idleTimeout:
+          description: 客户端与后端两侧连接的空闲上限。
+          allOf:
+            - $ref: "#/components/schemas/Duration"
+          default: 1h
+    BackendRef:
+      description: 引用同项目的 Backend；不存在时该端口拒绝连接。
+      type: object
+      required: [name]
+      properties:
+        name:
+          $ref: "#/components/schemas/Name"
+    LoadBalancerStatus:
+      type: object
+      required: [address]
+      properties:
+        address:
+          description: 分配的 VIP，在对象存续期间不变。
+          type: string
+          format: ipv4
+    LoadBalancer:
+      type: object
+      required: [metadata, spec, status]
+      properties:
+        metadata:
+          $ref: "#/components/schemas/Metadata"
+        spec:
+          $ref: "#/components/schemas/LoadBalancerSpec"
+        status:
+          $ref: "#/components/schemas/LoadBalancerStatus"
+    LoadBalancerList:
+      type: object
+      required: [items, revision]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/LoadBalancer"
+        revision:
+          type: string
+    CreateLoadBalancer:
+      type: object
+      required: [name, spec]
+      properties:
+        name:
+          $ref: "#/components/schemas/Name"
+        spec:
+          $ref: "#/components/schemas/LoadBalancerSpec"
+    ReplaceLoadBalancer:
+      type: object
+      required: [spec]
+      properties:
+        spec:
+          $ref: "#/components/schemas/LoadBalancerSpec"
+    LoadBalancerEvent:
+      description: 删除事件的 data 是删除前的最后状态。
+      type: object
+      required: [id, event, data]
+      properties:
+        id:
+          type: string
+        event:
+          type: string
+          enum: [ADDED, MODIFIED, DELETED]
+        data:
+          $ref: "#/components/schemas/LoadBalancer"
