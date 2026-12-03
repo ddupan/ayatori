@@ -238,7 +238,7 @@ paths:
     delete:
       operationId: deleteLoadBalancer
       description: |
-        对象进入删除流程（metadata.deletionRequestedAt），在各主机与 DNS 清理完成后消失，VIP 随之释放。
+        对象进入删除流程（metadata.deletionRequestedAt），DNS 记录删除确认后对象消失，VIP 随之释放。
       parameters:
         - $ref: "#/components/parameters/IfMatch"
       responses:
@@ -519,6 +519,9 @@ components:
           description: 分配的 VIP，在对象存续期间不变。
           type: string
           format: ipv4
+        hostname:
+          description: 已确认指向 VIP 的 DNS 名称 <name>.<project>.<zone>；未启用 DNS 或尚未发布时省略。
+          type: string
     LoadBalancer:
       type: object
       required: [metadata, spec, status]

@@ -69,6 +69,11 @@ type Meta struct {
 
 func (m Meta) key() string { return m.Project + "/" + m.Name }
 
+// SplitKey 拆开变更记录与 LoadBalancerKeys 中的 key。
+func SplitKey(key string) (project, name string, ok bool) {
+	return strings.Cut(key, "/")
+}
+
 // Store 执行资源的读写。Pool 是 LoadBalancer 的 VIP 地址池。
 type Store struct {
 	db   *store.DB

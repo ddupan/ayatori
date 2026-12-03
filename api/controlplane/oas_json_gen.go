@@ -1879,10 +1879,17 @@ func (s *LoadBalancerStatus) encodeFields(e *jx.Encoder) {
 		e.FieldStart("address")
 		json.EncodeIPv4(e, s.Address)
 	}
+	{
+		if s.Hostname.Set {
+			e.FieldStart("hostname")
+			s.Hostname.Encode(e)
+		}
+	}
 }
 
-var jsonFieldsNameOfLoadBalancerStatus = [1]string{
+var jsonFieldsNameOfLoadBalancerStatus = [2]string{
 	0: "address",
+	1: "hostname",
 }
 
 // Decode decodes LoadBalancerStatus from json.
@@ -1905,6 +1912,16 @@ func (s *LoadBalancerStatus) Decode(d *jx.Decoder) error {
 				return nil
 			}(); err != nil {
 				return errors.Wrap(err, "decode field \"address\"")
+			}
+		case "hostname":
+			if err := func() error {
+				s.Hostname.Reset()
+				if err := s.Hostname.Decode(d); err != nil {
+					return err
+				}
+				return nil
+			}(); err != nil {
+				return errors.Wrap(err, "decode field \"hostname\"")
 			}
 		default:
 			return d.Skip()

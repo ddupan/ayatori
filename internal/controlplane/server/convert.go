@@ -130,11 +130,11 @@ func toLoadBalancer(lb resource.LoadBalancer) api.LoadBalancer {
 	if lb.Spec.Address.IsValid() {
 		spec.Address = api.NewOptIPv4(lb.Spec.Address)
 	}
-	return api.LoadBalancer{
-		Metadata: toMetadata(lb.Meta),
-		Spec:     spec,
-		Status:   api.LoadBalancerStatus{Address: lb.Address},
+	status := api.LoadBalancerStatus{Address: lb.Address}
+	if lb.Status.Hostname != "" {
+		status.Hostname = api.NewOptString(lb.Status.Hostname)
 	}
+	return api.LoadBalancer{Metadata: toMetadata(lb.Meta), Spec: spec, Status: status}
 }
 
 func mapSlice[T, U any](items []T, f func(T) U) []U {
