@@ -258,11 +258,50 @@ func (s *CreateProject) SetName(val Name) {
 	s.Name = val
 }
 
+// 把一个预定义角色授予一个主体，范围由路径决定。可授予的角色：平台为
+// admin；项目为 view、edit、admin 与 service（只能授予 workload）；LoadBalancer 为
+// view、edit、admin。view ⊂ edit ⊂ admin，项目上的
+// 角色同样作用于项目中的对象。绑定不可修改，换角色即删除后重建。.
+// Ref: #/components/schemas/CreateRoleBinding
+type CreateRoleBinding struct {
+	Role    string  `json:"role"`
+	Subject Subject `json:"subject"`
+}
+
+// GetRole returns the value of Role.
+func (s *CreateRoleBinding) GetRole() string {
+	return s.Role
+}
+
+// GetSubject returns the value of Subject.
+func (s *CreateRoleBinding) GetSubject() Subject {
+	return s.Subject
+}
+
+// SetRole sets the value of Role.
+func (s *CreateRoleBinding) SetRole(val string) {
+	s.Role = val
+}
+
+// SetSubject sets the value of Subject.
+func (s *CreateRoleBinding) SetSubject(val Subject) {
+	s.Subject = val
+}
+
 // DeleteBackendNoContent is response for DeleteBackend operation.
 type DeleteBackendNoContent struct{}
 
+// DeleteLoadBalancerRoleBindingNoContent is response for DeleteLoadBalancerRoleBinding operation.
+type DeleteLoadBalancerRoleBindingNoContent struct{}
+
+// DeletePlatformRoleBindingNoContent is response for DeletePlatformRoleBinding operation.
+type DeletePlatformRoleBindingNoContent struct{}
+
 // DeleteProjectNoContent is response for DeleteProject operation.
 type DeleteProjectNoContent struct{}
+
+// DeleteProjectRoleBindingNoContent is response for DeleteProjectRoleBinding operation.
+type DeleteProjectRoleBindingNoContent struct{}
 
 // Ref: #/components/schemas/Endpoint
 type Endpoint struct {
@@ -1477,6 +1516,93 @@ func (s *ReplaceLoadBalancer) GetSpec() LoadBalancerSpec {
 func (s *ReplaceLoadBalancer) SetSpec(val LoadBalancerSpec) {
 	s.Spec = val
 }
+
+// Ref: #/components/schemas/RoleBinding
+type RoleBinding struct {
+	ID        uuid.UUID `json:"id"`
+	Role      string    `json:"role"`
+	Subject   Subject   `json:"subject"`
+	Revision  string    `json:"revision"`
+	CreatedAt time.Time `json:"createdAt"`
+}
+
+// GetID returns the value of ID.
+func (s *RoleBinding) GetID() uuid.UUID {
+	return s.ID
+}
+
+// GetRole returns the value of Role.
+func (s *RoleBinding) GetRole() string {
+	return s.Role
+}
+
+// GetSubject returns the value of Subject.
+func (s *RoleBinding) GetSubject() Subject {
+	return s.Subject
+}
+
+// GetRevision returns the value of Revision.
+func (s *RoleBinding) GetRevision() string {
+	return s.Revision
+}
+
+// GetCreatedAt returns the value of CreatedAt.
+func (s *RoleBinding) GetCreatedAt() time.Time {
+	return s.CreatedAt
+}
+
+// SetID sets the value of ID.
+func (s *RoleBinding) SetID(val uuid.UUID) {
+	s.ID = val
+}
+
+// SetRole sets the value of Role.
+func (s *RoleBinding) SetRole(val string) {
+	s.Role = val
+}
+
+// SetSubject sets the value of Subject.
+func (s *RoleBinding) SetSubject(val Subject) {
+	s.Subject = val
+}
+
+// SetRevision sets the value of Revision.
+func (s *RoleBinding) SetRevision(val string) {
+	s.Revision = val
+}
+
+// SetCreatedAt sets the value of CreatedAt.
+func (s *RoleBinding) SetCreatedAt(val time.Time) {
+	s.CreatedAt = val
+}
+
+// Ref: #/components/schemas/RoleBindingList
+type RoleBindingList struct {
+	Items    []RoleBinding `json:"items"`
+	Revision string        `json:"revision"`
+}
+
+// GetItems returns the value of Items.
+func (s *RoleBindingList) GetItems() []RoleBinding {
+	return s.Items
+}
+
+// GetRevision returns the value of Revision.
+func (s *RoleBindingList) GetRevision() string {
+	return s.Revision
+}
+
+// SetItems sets the value of Items.
+func (s *RoleBindingList) SetItems(val []RoleBinding) {
+	s.Items = val
+}
+
+// SetRevision sets the value of Revision.
+func (s *RoleBindingList) SetRevision(val string) {
+	s.Revision = val
+}
+
+type Subject string
 
 // WatchLoadBalancersOKClient reads events from the WatchLoadBalancersOK SSE stream.
 type WatchLoadBalancersOKClient interface {

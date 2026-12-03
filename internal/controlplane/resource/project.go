@@ -63,6 +63,9 @@ func (s *Store) DeleteProject(ctx context.Context, name string, ifMatch *store.R
 		if _, err := tx.Exec(ctx, `DELETE FROM projects WHERE name = $1`, name); err != nil {
 			return err
 		}
+		if err := dropRoleBindings(ctx, tx, ProjectScope(name)); err != nil {
+			return err
+		}
 		return record(tx, KindProject, store.Deleted, p.Meta.key(), p)
 	})
 	if constraint(err, foreignKeyViolation) != "" {

@@ -30,10 +30,37 @@ func (UnimplementedHandler) CreateLoadBalancer(ctx context.Context, req *CreateL
 	return r, ht.ErrNotImplemented
 }
 
+// CreateLoadBalancerRoleBinding implements createLoadBalancerRoleBinding operation.
+//
+// 同一范围内相同的角色与主体只能绑定一次（409）。.
+//
+// POST /v1/projects/{project}/loadbalancers/{name}/roleBindings
+func (UnimplementedHandler) CreateLoadBalancerRoleBinding(ctx context.Context, req *CreateRoleBinding, params CreateLoadBalancerRoleBindingParams) (r *RoleBinding, _ error) {
+	return r, ht.ErrNotImplemented
+}
+
+// CreatePlatformRoleBinding implements createPlatformRoleBinding operation.
+//
+// 同一范围内相同的角色与主体只能绑定一次（409）。.
+//
+// POST /v1/roleBindings
+func (UnimplementedHandler) CreatePlatformRoleBinding(ctx context.Context, req *CreateRoleBinding) (r *RoleBinding, _ error) {
+	return r, ht.ErrNotImplemented
+}
+
 // CreateProject implements createProject operation.
 //
 // POST /v1/projects
 func (UnimplementedHandler) CreateProject(ctx context.Context, req *CreateProject) (r *Project, _ error) {
+	return r, ht.ErrNotImplemented
+}
+
+// CreateProjectRoleBinding implements createProjectRoleBinding operation.
+//
+// 同一范围内相同的角色与主体只能绑定一次（409）。.
+//
+// POST /v1/projects/{project}/roleBindings
+func (UnimplementedHandler) CreateProjectRoleBinding(ctx context.Context, req *CreateRoleBinding, params CreateProjectRoleBindingParams) (r *RoleBinding, _ error) {
 	return r, ht.ErrNotImplemented
 }
 
@@ -56,12 +83,33 @@ func (UnimplementedHandler) DeleteLoadBalancer(ctx context.Context, params Delet
 	return r, ht.ErrNotImplemented
 }
 
+// DeleteLoadBalancerRoleBinding implements deleteLoadBalancerRoleBinding operation.
+//
+// DELETE /v1/projects/{project}/loadbalancers/{name}/roleBindings/{binding}
+func (UnimplementedHandler) DeleteLoadBalancerRoleBinding(ctx context.Context, params DeleteLoadBalancerRoleBindingParams) error {
+	return ht.ErrNotImplemented
+}
+
+// DeletePlatformRoleBinding implements deletePlatformRoleBinding operation.
+//
+// DELETE /v1/roleBindings/{binding}
+func (UnimplementedHandler) DeletePlatformRoleBinding(ctx context.Context, params DeletePlatformRoleBindingParams) error {
+	return ht.ErrNotImplemented
+}
+
 // DeleteProject implements deleteProject operation.
 //
 // 项目中仍有资源时拒绝（409）。.
 //
 // DELETE /v1/projects/{project}
 func (UnimplementedHandler) DeleteProject(ctx context.Context, params DeleteProjectParams) error {
+	return ht.ErrNotImplemented
+}
+
+// DeleteProjectRoleBinding implements deleteProjectRoleBinding operation.
+//
+// DELETE /v1/projects/{project}/roleBindings/{binding}
+func (UnimplementedHandler) DeleteProjectRoleBinding(ctx context.Context, params DeleteProjectRoleBindingParams) error {
 	return ht.ErrNotImplemented
 }
 
@@ -79,10 +127,31 @@ func (UnimplementedHandler) GetLoadBalancer(ctx context.Context, params GetLoadB
 	return r, ht.ErrNotImplemented
 }
 
+// GetLoadBalancerRoleBinding implements getLoadBalancerRoleBinding operation.
+//
+// GET /v1/projects/{project}/loadbalancers/{name}/roleBindings/{binding}
+func (UnimplementedHandler) GetLoadBalancerRoleBinding(ctx context.Context, params GetLoadBalancerRoleBindingParams) (r *RoleBinding, _ error) {
+	return r, ht.ErrNotImplemented
+}
+
+// GetPlatformRoleBinding implements getPlatformRoleBinding operation.
+//
+// GET /v1/roleBindings/{binding}
+func (UnimplementedHandler) GetPlatformRoleBinding(ctx context.Context, params GetPlatformRoleBindingParams) (r *RoleBinding, _ error) {
+	return r, ht.ErrNotImplemented
+}
+
 // GetProject implements getProject operation.
 //
 // GET /v1/projects/{project}
 func (UnimplementedHandler) GetProject(ctx context.Context, params GetProjectParams) (r *Project, _ error) {
+	return r, ht.ErrNotImplemented
+}
+
+// GetProjectRoleBinding implements getProjectRoleBinding operation.
+//
+// GET /v1/projects/{project}/roleBindings/{binding}
+func (UnimplementedHandler) GetProjectRoleBinding(ctx context.Context, params GetProjectRoleBindingParams) (r *RoleBinding, _ error) {
 	return r, ht.ErrNotImplemented
 }
 
@@ -93,10 +162,31 @@ func (UnimplementedHandler) ListBackends(ctx context.Context, params ListBackend
 	return r, ht.ErrNotImplemented
 }
 
+// ListLoadBalancerRoleBindings implements listLoadBalancerRoleBindings operation.
+//
+// GET /v1/projects/{project}/loadbalancers/{name}/roleBindings
+func (UnimplementedHandler) ListLoadBalancerRoleBindings(ctx context.Context, params ListLoadBalancerRoleBindingsParams) (r *RoleBindingList, _ error) {
+	return r, ht.ErrNotImplemented
+}
+
 // ListLoadBalancers implements listLoadBalancers operation.
 //
 // GET /v1/projects/{project}/loadbalancers
 func (UnimplementedHandler) ListLoadBalancers(ctx context.Context, params ListLoadBalancersParams) (r *LoadBalancerList, _ error) {
+	return r, ht.ErrNotImplemented
+}
+
+// ListPlatformRoleBindings implements listPlatformRoleBindings operation.
+//
+// GET /v1/roleBindings
+func (UnimplementedHandler) ListPlatformRoleBindings(ctx context.Context) (r *RoleBindingList, _ error) {
+	return r, ht.ErrNotImplemented
+}
+
+// ListProjectRoleBindings implements listProjectRoleBindings operation.
+//
+// GET /v1/projects/{project}/roleBindings
+func (UnimplementedHandler) ListProjectRoleBindings(ctx context.Context, params ListProjectRoleBindingsParams) (r *RoleBindingList, _ error) {
 	return r, ht.ErrNotImplemented
 }
 

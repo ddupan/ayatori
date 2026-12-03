@@ -48,7 +48,8 @@ func start(t *testing.T, options broker.Options) *testServer {
 		_ = changes.Run(ctx)
 	}()
 
-	handler, err := server.New(resource.New(db, pool), changes, slog.New(slog.DiscardHandler))
+	resources := resource.New(db, pool)
+	handler, err := server.New(resources, changes, slog.New(slog.DiscardHandler))
 	if err != nil {
 		t.Fatal("server:", err)
 	}
@@ -63,12 +64,14 @@ func start(t *testing.T, options broker.Options) *testServer {
 	if err != nil {
 		t.Fatal("client:", err)
 	}
-	return &testServer{Client: client, url: srv.URL}
+	return &testServer{Client: client, url: srv.URL, resources: resources, changes: changes}
 }
 
 type testServer struct {
 	*api.Client
-	url string
+	url       string
+	resources *resource.Store
+	changes   *broker.Broker
 }
 
 // stream 在后台读取事件。生成的客户端只在重连时使用 Next 的 ctx，读取阻塞时要靠关闭流来结束。

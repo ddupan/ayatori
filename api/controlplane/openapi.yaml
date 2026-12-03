@@ -7,6 +7,59 @@ info:
 
     revision 是不透明令牌：客户端只能原样回传（If-Match、watch 的起点），不能比较或运算。
 paths:
+
+  /v1/roleBindings:
+    get:
+      operationId: listPlatformRoleBindings
+      responses:
+        default:
+          $ref: "#/components/responses/Problem"
+        "200":
+          description: 平台上的全部角色绑定。
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RoleBindingList"
+    post:
+      operationId: createPlatformRoleBinding
+      description: 同一范围内相同的角色与主体只能绑定一次（409）。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateRoleBinding"
+      responses:
+        default:
+          $ref: "#/components/responses/Problem"
+        "201":
+          description: 已创建。
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RoleBinding"
+  /v1/roleBindings/{binding}:
+    parameters:
+      - $ref: "#/components/parameters/RoleBinding"
+    get:
+      operationId: getPlatformRoleBinding
+      responses:
+        default:
+          $ref: "#/components/responses/Problem"
+        "200":
+          description: 角色绑定。
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RoleBinding"
+    delete:
+      operationId: deletePlatformRoleBinding
+      responses:
+        default:
+          $ref: "#/components/responses/Problem"
+        "204":
+          description: 已删除。
+
   /v1/projects:
     get:
       operationId: listProjects
@@ -55,6 +108,62 @@ paths:
       description: 项目中仍有资源时拒绝（409）。
       parameters:
         - $ref: "#/components/parameters/IfMatch"
+      responses:
+        default:
+          $ref: "#/components/responses/Problem"
+        "204":
+          description: 已删除。
+
+
+  /v1/projects/{project}/roleBindings:
+    parameters:
+      - $ref: "#/components/parameters/Project"
+    get:
+      operationId: listProjectRoleBindings
+      responses:
+        default:
+          $ref: "#/components/responses/Problem"
+        "200":
+          description: 项目上的全部角色绑定。
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RoleBindingList"
+    post:
+      operationId: createProjectRoleBinding
+      description: 同一范围内相同的角色与主体只能绑定一次（409）。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateRoleBinding"
+      responses:
+        default:
+          $ref: "#/components/responses/Problem"
+        "201":
+          description: 已创建。
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RoleBinding"
+  /v1/projects/{project}/roleBindings/{binding}:
+    parameters:
+      - $ref: "#/components/parameters/Project"
+      - $ref: "#/components/parameters/RoleBinding"
+    get:
+      operationId: getProjectRoleBinding
+      responses:
+        default:
+          $ref: "#/components/responses/Problem"
+        "200":
+          description: 角色绑定。
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RoleBinding"
+    delete:
+      operationId: deleteProjectRoleBinding
       responses:
         default:
           $ref: "#/components/responses/Problem"
@@ -251,6 +360,64 @@ paths:
               schema:
                 $ref: "#/components/schemas/LoadBalancer"
 
+
+  /v1/projects/{project}/loadbalancers/{name}/roleBindings:
+    parameters:
+      - $ref: "#/components/parameters/Project"
+      - $ref: "#/components/parameters/Name"
+    get:
+      operationId: listLoadBalancerRoleBindings
+      responses:
+        default:
+          $ref: "#/components/responses/Problem"
+        "200":
+          description: LoadBalancer 上的全部角色绑定。
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RoleBindingList"
+    post:
+      operationId: createLoadBalancerRoleBinding
+      description: 同一范围内相同的角色与主体只能绑定一次（409）。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateRoleBinding"
+      responses:
+        default:
+          $ref: "#/components/responses/Problem"
+        "201":
+          description: 已创建。
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RoleBinding"
+  /v1/projects/{project}/loadbalancers/{name}/roleBindings/{binding}:
+    parameters:
+      - $ref: "#/components/parameters/Project"
+      - $ref: "#/components/parameters/Name"
+      - $ref: "#/components/parameters/RoleBinding"
+    get:
+      operationId: getLoadBalancerRoleBinding
+      responses:
+        default:
+          $ref: "#/components/responses/Problem"
+        "200":
+          description: 角色绑定。
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RoleBinding"
+    delete:
+      operationId: deleteLoadBalancerRoleBinding
+      responses:
+        default:
+          $ref: "#/components/responses/Problem"
+        "204":
+          description: 已删除。
+
 components:
   parameters:
     Project:
@@ -265,6 +432,13 @@ components:
       required: true
       schema:
         $ref: "#/components/schemas/Name"
+    RoleBinding:
+      name: binding
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
     IfMatch:
       name: If-Match
       in: header
@@ -301,6 +475,56 @@ components:
           type: integer
         detail:
           type: string
+
+    CreateRoleBinding:
+      description: |
+        把一个预定义角色授予一个主体，范围由路径决定。可授予的角色：平台为 admin；项目为 view、edit、admin 与
+        service（只能授予 workload）；LoadBalancer 为 view、edit、admin。view ⊂ edit ⊂ admin，项目上的
+        角色同样作用于项目中的对象。绑定不可修改，换角色即删除后重建。
+      type: object
+      required: [role, subject]
+      properties:
+        role:
+          type: string
+          pattern: "^[a-z]+$"
+        subject:
+          $ref: "#/components/schemas/Subject"
+
+    RoleBinding:
+      type: object
+      required: [id, role, subject, revision, createdAt]
+      properties:
+        id:
+          type: string
+          format: uuid
+        role:
+          type: string
+        subject:
+          $ref: "#/components/schemas/Subject"
+        revision:
+          type: string
+        createdAt:
+          type: string
+          format: date-time
+
+    RoleBindingList:
+      type: object
+      required: [items, revision]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/RoleBinding"
+        revision:
+          type: string
+
+    Subject:
+      description: |
+        user:<OIDC sub>、group:<组名> 或 workload 的 SPIFFE ID（spiffe://<trust domain>/<path>）。用户以 sub 标识：
+        sub 不会被重用；CLI 与 Terraform provider 负责把用户名解析为 sub。
+      type: string
+      maxLength: 512
+      pattern: "^(user:[^\\s:#]+|group:[^\\s:#]+|spiffe://[^\\s#]+)$"
 
     Metadata:
       type: object
