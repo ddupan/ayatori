@@ -669,6 +669,8 @@ func (s *LoadBalancerSpec) SetPorts(val []LoadBalancerPort) {
 type LoadBalancerStatus struct {
 	// 分配的 VIP，在对象存续期间不变。.
 	Address netip.Addr `json:"address"`
+	// 已确认指向 VIP 的 DNS 名称 ..；未启用 DNS 或尚未发布时省略。.
+	Hostname OptString `json:"hostname"`
 }
 
 // GetAddress returns the value of Address.
@@ -676,9 +678,19 @@ func (s *LoadBalancerStatus) GetAddress() netip.Addr {
 	return s.Address
 }
 
+// GetHostname returns the value of Hostname.
+func (s *LoadBalancerStatus) GetHostname() OptString {
+	return s.Hostname
+}
+
 // SetAddress sets the value of Address.
 func (s *LoadBalancerStatus) SetAddress(val netip.Addr) {
 	s.Address = val
+}
+
+// SetHostname sets the value of Hostname.
+func (s *LoadBalancerStatus) SetHostname(val OptString) {
+	s.Hostname = val
 }
 
 // Ref: #/components/schemas/Metadata

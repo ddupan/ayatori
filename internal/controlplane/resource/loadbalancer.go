@@ -2,9 +2,11 @@ package resource
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/netip"
 	"time"
+	"uuid"
 
 	"github.com/jackc/pgx/v5"
 
@@ -15,9 +17,16 @@ import (
 // LoadBalancer 是项目中的 L4 TCP 入口。Address 是分配的 VIP，与对象在同一事务中写入，对象存续期间
 // 不变，由唯一约束保证不与其他 LoadBalancer 重复。
 type LoadBalancer struct {
-	Meta    Meta             `json:"metadata"`
-	Spec    LoadBalancerSpec `json:"spec"`
-	Address netip.Addr       `json:"address"`
+	Meta    Meta               `json:"metadata"`
+	Spec    LoadBalancerSpec   `json:"spec"`
+	Address netip.Addr         `json:"address"`
+	Status  LoadBalancerStatus `json:"status"`
+}
+
+// LoadBalancerStatus 是收敛循环观察到的事实，只由它写入。
+type LoadBalancerStatus struct {
+	// Hostname 是已确认指向 VIP 的 DNS 名称；未启用 DNS 或尚未发布时为空。
+	Hostname string `json:"hostname,omitempty"`
 }
 
 type LoadBalancerSpec struct {
@@ -52,12 +61,12 @@ func (spec LoadBalancerSpec) validate(pool address.Pool) error {
 	return p.err()
 }
 
-const loadBalancerColumns = `project, name, uid, revision, generation, created_at, deletion_requested_at, spec, address`
+const loadBalancerColumns = `project, name, uid, revision, generation, created_at, deletion_requested_at, spec, address, status`
 
 func scanLoadBalancer(row pgx.CollectableRow) (LoadBalancer, error) {
 	var lb LoadBalancer
 	err := row.Scan(&lb.Meta.Project, &lb.Meta.Name, &lb.Meta.UID, &lb.Meta.Revision, &lb.Meta.Generation,
-		&lb.Meta.CreatedAt, &lb.Meta.DeletionRequestedAt, &lb.Spec, &lb.Address)
+		&lb.Meta.CreatedAt, &lb.Meta.DeletionRequestedAt, &lb.Spec, &lb.Address, &lb.Status)
 	return lb, err
 }
 
@@ -196,4 +205,63 @@ func (s *Store) DeleteLoadBalancer(ctx context.Context, project, name string, if
 		return record(tx, KindLoadBalancer, store.Modified, lb.Meta.key(), lb)
 	})
 	return lb, err
+}
+
+// LoadBalancerKeys 返回全部 LoadBalancer 的 key（project/name）与读取时的 revision，供收敛循环全量入队。
+func (s *Store) LoadBalancerKeys(ctx context.Context) ([]string, store.Revision, error) {
+	return list(ctx, s.db, pgx.RowTo[string], `SELECT project || '/' || name FROM load_balancers`)
+}
+
+// UpdateLoadBalancerStatus 写入按 revision 时的对象算出的 status；对象此后被改过则返回
+// ErrPreconditionFailed，由调用方按新对象重算。status 不变时不写入。
+func (s *Store) UpdateLoadBalancerStatus(ctx context.Context, project, name string, revision store.Revision,
+	status LoadBalancerStatus) error {
+	_, err := s.db.Write(ctx, func(tx *store.Tx) error {
+		current, err := lock(ctx, tx, scanLoadBalancer, loadBalancerName(project, name), selectLoadBalancer, project, name)
+		if err != nil {
+			return err
+		}
+		if err := checkRevision(&revision, current.Meta.Revision); err != nil {
+			return err
+		}
+		if current.Status == status {
+			return nil
+		}
+		rows, err := tx.Query(ctx, `UPDATE load_balancers SET status = $3, revision = $4
+			WHERE project = $1 AND name = $2 RETURNING `+loadBalancerColumns, project, name, status, tx.Revision())
+		if err != nil {
+			return err
+		}
+		lb, err := pgx.CollectExactlyOneRow(rows, scanLoadBalancer)
+		if err != nil {
+			return err
+		}
+		return record(tx, KindLoadBalancer, store.Modified, lb.Meta.key(), lb)
+	})
+	return err
+}
+
+// RemoveLoadBalancer 在清理完成后删除对象，VIP 随之释放。只删除 uid 相同且在删除流程中的对象：
+// 同名重建的新对象不受影响。对象已不存在时什么也不做。
+func (s *Store) RemoveLoadBalancer(ctx context.Context, project, name string, uid uuid.UUID) error {
+	_, err := s.db.Write(ctx, func(tx *store.Tx) error {
+		current, err := lock(ctx, tx, scanLoadBalancer, loadBalancerName(project, name), selectLoadBalancer, project, name)
+		if errors.Is(err, ErrNotFound) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		if current.Meta.UID != uid {
+			return nil
+		}
+		if current.Meta.DeletionRequestedAt == nil {
+			return fmt.Errorf("%s: removal requested before deletion", loadBalancerName(project, name))
+		}
+		if _, err := tx.Exec(ctx, `DELETE FROM load_balancers WHERE project = $1 AND name = $2`, project, name); err != nil {
+			return err
+		}
+		return record(tx, KindLoadBalancer, store.Deleted, current.Meta.key(), current)
+	})
+	return err
 }

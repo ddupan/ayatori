@@ -31,8 +31,8 @@ type Handler interface {
 	DeleteBackend(ctx context.Context, params DeleteBackendParams) error
 	// DeleteLoadBalancer implements deleteLoadBalancer operation.
 	//
-	// 对象进入删除流程（metadata.deletionRequestedAt），在各主机与 DNS
-	// 清理完成后消失，VIP 随之释放。.
+	// 对象进入删除流程（metadata.deletionRequestedAt），DNS
+	// 记录删除确认后对象消失，VIP 随之释放。.
 	//
 	// DELETE /v1/projects/{project}/loadbalancers/{name}
 	DeleteLoadBalancer(ctx context.Context, params DeleteLoadBalancerParams) (*LoadBalancer, error)

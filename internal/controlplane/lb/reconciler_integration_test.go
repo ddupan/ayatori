@@ -1,0 +1,252 @@
+//go:build integration
+
+package lb_test
+
+import (
+	"context"
+	"errors"
+	"log/slog"
+	"net/http"
+	"net/http/httptest"
+	"net/netip"
+	"slices"
+	"strconv"
+	"testing"
+	"time"
+
+	api "go.ddupan.top/ayatori/api/controlplane"
+	"go.ddupan.top/ayatori/internal/controlplane/app"
+	"go.ddupan.top/ayatori/internal/controlplane/lb"
+	"go.ddupan.top/ayatori/internal/loadbalancer/adapter/powerdns"
+	"go.ddupan.top/ayatori/internal/loadbalancer/domain/address"
+	"go.ddupan.top/ayatori/internal/testenv"
+)
+
+const (
+	pdnsAPIKey = "AYATORI-TEST-ONLY"
+	zoneName   = "lb.example.test"
+	team       = "team"
+	web        = "web"
+	vip        = "10.62.0.2"
+	hostname   = web + "." + team + "." + zoneName
+)
+
+var pool = address.Pool{Prefix: netip.MustParsePrefix("10.62.0.0/29")}
+
+// startZone 连接 hack/integration-test.sh 启动的 PowerDNS，删除上个场景的 zone 后重建。
+func startZone(t *testing.T) *powerdns.Zone {
+	t.Helper()
+	_, port := testenv.Container(t, "pdns", 8081)
+	zone := powerdns.New("http://127.0.0.1:"+strconv.Itoa(port), pdnsAPIKey, zoneName, http.DefaultClient)
+	_ = zone.Client.Zones.Delete(t.Context(), zoneName+".")
+	for deadline := time.Now().Add(30 * time.Second); ; time.Sleep(200 * time.Millisecond) {
+		_, err := zone.Client.Zones.AddNative(t.Context(), zoneName+".", false, "", false, "", "", true,
+			[]string{"ns." + zoneName + "."})
+		if err == nil {
+			return zone
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("cannot create fixture zone: %v", err)
+		}
+	}
+}
+
+// unreachableZone 指向没有服务监听的端口：每次调用都真实地失败。
+func unreachableZone() *powerdns.Zone {
+	return powerdns.New("http://127.0.0.1:1", pdnsAPIKey, zoneName, http.DefaultClient)
+}
+
+// controlPlane 是一次主进程的运行；stop 模拟进程退出，同一数据库可以再启动一次。
+type controlPlane struct {
+	*api.Client
+	stop func()
+}
+
+func run(t *testing.T, dsn string, dns lb.DNS) *controlPlane {
+	t.Helper()
+	options := lb.Options{Zone: zoneName, Retry: 100 * time.Millisecond, Observe: time.Second}
+	if dns != nil {
+		options.DNS = dns
+	}
+	a, err := app.New(t.Context(), app.Config{DSN: dsn, Pool: pool, LoadBalancer: options,
+		Logger: slog.New(slog.DiscardHandler)})
+	if err != nil {
+		t.Fatal("app:", err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		_ = a.Run(ctx)
+	}()
+	srv := httptest.NewServer(a.Handler)
+	stopped := false
+	stop := func() {
+		if stopped {
+			return
+		}
+		stopped = true
+		cancel()
+		<-done
+		srv.CloseClientConnections()
+		srv.Close()
+		a.Close()
+	}
+	t.Cleanup(stop)
+	client, err := api.NewClient(srv.URL, api.WithClient(srv.Client()))
+	if err != nil {
+		t.Fatal("client:", err)
+	}
+	return &controlPlane{Client: client, stop: stop}
+}
+
+func (c *controlPlane) setUp(t *testing.T) {
+	t.Helper()
+	if _, err := c.CreateProject(t.Context(), &api.CreateProject{Name: team}); err != nil {
+		t.Fatal("create project:", err)
+	}
+	if _, err := c.createLB(t.Context(), web); err != nil {
+		t.Fatal("create loadbalancer:", err)
+	}
+}
+
+func (c *controlPlane) createLB(ctx context.Context, name string) (*api.LoadBalancer, error) {
+	return c.CreateLoadBalancer(ctx, &api.CreateLoadBalancer{Name: api.Name(name), Spec: api.LoadBalancerSpec{
+		Address: api.NewOptIPv4(netip.MustParseAddr(vip)),
+		Ports:   []api.LoadBalancerPort{{Port: 443, BackendRef: api.BackendRef{Name: web}}},
+	}}, api.CreateLoadBalancerParams{Project: team})
+}
+
+func (c *controlPlane) get(t *testing.T) (*api.LoadBalancer, error) {
+	t.Helper()
+	return c.GetLoadBalancer(t.Context(), api.GetLoadBalancerParams{Project: team, Name: web})
+}
+
+func (c *controlPlane) delete(t *testing.T) {
+	t.Helper()
+	if _, err := c.DeleteLoadBalancer(t.Context(), api.DeleteLoadBalancerParams{Project: team, Name: web}); err != nil {
+		t.Fatal("delete:", err)
+	}
+}
+
+func eventually(t *testing.T, what string, condition func() bool) {
+	t.Helper()
+	for deadline := time.Now().Add(15 * time.Second); !condition(); time.Sleep(50 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatalf("timed out waiting until %s", what)
+		}
+	}
+}
+
+func isNotFound(err error) bool {
+	var problem *api.ProblemStatusCode
+	return errors.As(err, &problem) && problem.StatusCode == http.StatusNotFound
+}
+
+func hasRecord(t *testing.T, zone *powerdns.Zone, want ...netip.Addr) bool {
+	t.Helper()
+	record, err := zone.Record(t.Context(), hostname)
+	if err != nil {
+		t.Fatal("read record:", err)
+	}
+	return slices.Equal(record, want)
+}
+
+func TestHostnameIsPublishedAndRemovedBeforeAddressIsReleased(t *testing.T) {
+	zone := startZone(t)
+	c := run(t, testenv.PostgreSQLDatabase(t), zone)
+	c.setUp(t)
+
+	eventually(t, "the hostname is published", func() bool {
+		got, err := c.get(t)
+		return err == nil && got.Status.Hostname.Value == hostname
+	})
+	if !hasRecord(t, zone, netip.MustParseAddr(vip)) {
+		t.Fatal("status reports a hostname the zone does not have")
+	}
+
+	list, err := c.ListLoadBalancers(t.Context(), api.ListLoadBalancersParams{Project: team})
+	if err != nil {
+		t.Fatal("list:", err)
+	}
+	c.delete(t)
+	eventually(t, "the loadbalancer is removed", func() bool {
+		_, err := c.get(t)
+		return isNotFound(err)
+	})
+	if !hasRecord(t, zone) {
+		t.Fatal("removed loadbalancer left its record behind")
+	}
+	if _, err := c.createLB(t.Context(), "other"); err != nil {
+		t.Fatal("address was not released:", err)
+	}
+
+	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
+	defer cancel()
+	stream, err := c.WatchLoadBalancers(ctx, api.WatchLoadBalancersParams{Project: team,
+		Revision: api.NewOptString(list.Revision)})
+	if err != nil {
+		t.Fatal("watch:", err)
+	}
+	defer func() { _ = stream.Close() }()
+	for {
+		event, err := stream.Next(ctx)
+		if err != nil {
+			t.Fatal("watch ended before the removal:", err)
+		}
+		if event.Event == api.LoadBalancerEventEventDELETED {
+			if event.Data.Metadata.Name != web {
+				t.Fatalf("deleted %s, want %s", event.Data.Metadata.Name, web)
+			}
+			return
+		}
+	}
+}
+
+// 主进程重启、DNS 不可用都只推迟删除：记录删除得到确认之前不释放 VIP。
+func TestDeletionWaitsForDNSAcrossRestarts(t *testing.T) {
+	zone := startZone(t)
+	dsn := testenv.PostgreSQLDatabase(t)
+
+	first := run(t, dsn, zone)
+	first.setUp(t)
+	eventually(t, "the hostname is published", func() bool {
+		got, err := first.get(t)
+		return err == nil && got.Status.Hostname.Set
+	})
+	first.stop()
+
+	broken := run(t, dsn, unreachableZone())
+	broken.delete(t)
+	time.Sleep(time.Second)
+	got, err := broken.get(t)
+	if err != nil {
+		t.Fatal("loadbalancer removed while DNS was unreachable:", err)
+	}
+	if !got.Metadata.DeletionRequestedAt.Set {
+		t.Fatal("deletion was not recorded")
+	}
+	if _, err := broken.createLB(t.Context(), "other"); err == nil {
+		t.Fatal("address was released while DNS was unreachable")
+	}
+	broken.stop()
+
+	recovered := run(t, dsn, zone)
+	eventually(t, "the loadbalancer is removed", func() bool {
+		_, err := recovered.get(t)
+		return isNotFound(err)
+	})
+	if !hasRecord(t, zone) {
+		t.Fatal("removed loadbalancer left its record behind")
+	}
+}
+
+func TestWithoutDNSDeletionCompletesAtOnce(t *testing.T) {
+	c := run(t, testenv.PostgreSQLDatabase(t), nil)
+	c.setUp(t)
+	c.delete(t)
+	eventually(t, "the loadbalancer is removed", func() bool {
+		_, err := c.get(t)
+		return isNotFound(err)
+	})
+}
