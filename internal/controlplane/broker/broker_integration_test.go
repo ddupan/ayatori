@@ -125,7 +125,7 @@ func subscribe(t *testing.T, b *broker.Broker, from store.Revision) *broker.Subs
 	t.Helper()
 	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
 	defer cancel()
-	sub, err := b.Subscribe(ctx, widget, from)
+	sub, err := b.Subscribe(ctx, from, widget)
 	if err != nil {
 		t.Fatalf("subscribe from %d: %v", from, err)
 	}
@@ -221,6 +221,37 @@ func TestWatchFromListRevisionMissesNothingUnderConcurrentWrites(t *testing.T) {
 	expectNothingMore(t, sub)
 }
 
+// 订阅多类变更时按提交顺序交错送达，不订阅的类不送达。
+func TestSubscriptionToSeveralKindsKeepsCommitOrder(t *testing.T) {
+	db := openStore(t)
+	b, _ := startBroker(t, db, broker.Options{})
+	from := listRevision(t, db)
+	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+	defer cancel()
+	sub, err := b.Subscribe(ctx, from, widget, gadget)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(sub.Close)
+
+	type write struct{ kind, name string }
+	writes := []write{{gadget, "a"}, {widget, "b"}, {"Other", "c"}, {gadget, "d"}, {widget, "e"}}
+	var want []store.Revision
+	for _, w := range writes {
+		revision := mustPut(t, db, w.kind, w.name, 1)
+		if w.kind != "Other" {
+			want = append(want, revision)
+		}
+	}
+	got := receive(t, sub, len(want))
+	for i, event := range got {
+		if event.Revision != want[i] {
+			t.Fatalf("event %d is %s/%s at %d, want revision %d", i, event.Kind, event.Key, event.Revision, want[i])
+		}
+	}
+	expectNothingMore(t, sub)
+}
+
 // 一个事务记录的多个变更共享同一 revision，按记录顺序送达。
 func TestChangesOfOneTransactionShareRevisionInOrder(t *testing.T) {
 	db := openStore(t)
@@ -304,7 +335,7 @@ func TestCompactedRevisionIsTooOld(t *testing.T) {
 	}
 	b, _ := startBroker(t, db, broker.Options{})
 
-	if _, err := b.Subscribe(t.Context(), widget, old); !errors.Is(err, broker.ErrRevisionTooOld) {
+	if _, err := b.Subscribe(t.Context(), old, widget); !errors.Is(err, broker.ErrRevisionTooOld) {
 		t.Fatal("expected ErrRevisionTooOld, got", err)
 	}
 	current := listRevision(t, db)
@@ -327,7 +358,7 @@ func TestRevisionOutsideWindowIsTooOld(t *testing.T) {
 	// 收到最后一个变更，说明 broker 已经读到 last、窗口已经裁剪。
 	receive(t, subscribe(t, b, last-1), 1)
 
-	if _, err := b.Subscribe(t.Context(), widget, old); !errors.Is(err, broker.ErrRevisionTooOld) {
+	if _, err := b.Subscribe(t.Context(), old, widget); !errors.Is(err, broker.ErrRevisionTooOld) {
 		t.Fatal("expected ErrRevisionTooOld, got", err)
 	}
 	recent := last - 3

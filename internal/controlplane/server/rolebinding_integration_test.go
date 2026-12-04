@@ -263,7 +263,7 @@ func TestRoleBindingChangesAreRecorded(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	sub, err := c.changes.Subscribe(ctx, resource.KindRoleBinding, from)
+	sub, err := c.changes.Subscribe(ctx, from, resource.KindRoleBinding)
 	if err != nil {
 		t.Fatal(err)
 	}

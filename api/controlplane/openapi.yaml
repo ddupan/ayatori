@@ -191,6 +191,64 @@ paths:
           $ref: "#/components/responses/Problem"
         "204":
           description: 已记录。
+  /v1/platform/loadbalancerhosts/{name}/assignments:
+    parameters:
+      - $ref: "#/components/parameters/Name"
+    get:
+      operationId: listLoadBalancerHostAssignments
+      description: |
+        主机应落地的 LoadBalancer（ADR-0022）：全部项目中未在删除的 LoadBalancer，Backend 已展开。删除中的 LoadBalancer
+        不再分配，agent 移除它的本机配置。主机删除中时 purge 为 true、没有分配：agent 清空本机配置后报告 purged。
+        平台 admin 与该主机的 agent 可以读取。
+      responses:
+        default:
+          $ref: "#/components/responses/Problem"
+        "200":
+          description: 主机的分配。
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HostAssignments"
+  /v1/platform/loadbalancerhosts/{name}/assignments:watch:
+    parameters:
+      - $ref: "#/components/parameters/Name"
+    get:
+      operationId: watchLoadBalancerHostAssignments
+      description: |
+        从 revision（通常取自 list）之后推送分配的变化，与 list 衔接不漏；事件是幂等的，重连后可能再次收到已经收到的
+        状态。一个 Backend 的变化可能同时改变多个分配：同一 revision 的事件只有最后一个带 id，从它重连不会跳过其余的。
+        主机开始删除时推送 PURGE，之后不再推送分配；主机移除时流结束。断线重连时 Last-Event-ID 优先于 revision。
+        起点已不在保留范围内时返回 410，客户端应重新 list。
+      parameters:
+        - name: revision
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: Last-Event-ID
+          in: header
+          required: false
+          schema:
+            type: string
+      responses:
+        default:
+          $ref: "#/components/responses/Problem"
+        "200":
+          description: 变更流。
+          content:
+            text/event-stream:
+              x-ogen-sse-event-shape: full
+              schema:
+                oneOf:
+                  - $ref: "#/components/schemas/AssignmentEvent"
+                  - $ref: "#/components/schemas/PurgeEvent"
+                discriminator:
+                  propertyName: event
+                  mapping:
+                    ADDED: "#/components/schemas/AssignmentEvent"
+                    MODIFIED: "#/components/schemas/AssignmentEvent"
+                    DELETED: "#/components/schemas/AssignmentEvent"
+                    PURGE: "#/components/schemas/PurgeEvent"
   /v1/projects:
     get:
       operationId: listProjects
@@ -1194,3 +1252,96 @@ components:
           $ref: "#/components/schemas/Name"
         spec:
           $ref: "#/components/schemas/LoadBalancerHostSpec"
+
+    HostAssignments:
+      type: object
+      required: [purge, items, revision]
+      properties:
+        purge:
+          description: 主机删除中：清空本机全部配置后报告 purged。为 true 时没有分配。
+          type: boolean
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/Assignment"
+        revision:
+          type: string
+    Assignment:
+      description: 分配给主机的一个 LoadBalancer，主机按它收敛本机代理配置。
+      type: object
+      required: [project, name, uid, address, digest, ports]
+      properties:
+        project:
+          $ref: "#/components/schemas/Name"
+        name:
+          $ref: "#/components/schemas/Name"
+        uid:
+          description: 区分同名重建的对象：本机配置按 uid 命名。
+          type: string
+          format: uuid
+        address:
+          description: VIP。
+          type: string
+          format: ipv4
+        digest:
+          description: 这份期望配置的摘要；本机配置与之一致时，agent 在 status.loadBalancers[].digest 中原样报告。
+          type: string
+        ports:
+          type: array
+          items:
+            $ref: "#/components/schemas/AssignedPort"
+    AssignedPort:
+      description: VIP 上的一个端口，引用的 Backend 已展开。
+      type: object
+      required: [port, idleTimeout, backend, endpoints, proxyProtocol, drainTimeout]
+      properties:
+        port:
+          $ref: "#/components/schemas/Port"
+        idleTimeout:
+          $ref: "#/components/schemas/Duration"
+        backend:
+          description: 引用的 Backend。它不存在时 endpoints 为空、没有 healthCheck，端口拒绝连接。
+          allOf:
+            - $ref: "#/components/schemas/Name"
+        endpoints:
+          type: array
+          items:
+            $ref: "#/components/schemas/Endpoint"
+        proxyProtocol:
+          type: string
+          enum: [None, V1, V2]
+        drainTimeout:
+          $ref: "#/components/schemas/Duration"
+        healthCheck:
+          description: 各字段都已给出，不依赖默认值。
+          allOf:
+            - $ref: "#/components/schemas/HealthCheck"
+    AssignmentEvent:
+      description: 分配出现（ADDED）、可能已变化（MODIFIED）或不再分配（DELETED，data 是最后的分配）。
+      type: object
+      required: [event, data]
+      properties:
+        id:
+          description: 只在同一 revision 的最后一个事件上给出。
+          type: string
+        event:
+          type: string
+          enum: [ADDED, MODIFIED, DELETED]
+        data:
+          $ref: "#/components/schemas/Assignment"
+    PurgeEvent:
+      description: 主机开始删除。
+      type: object
+      required: [id, event, data]
+      properties:
+        id:
+          type: string
+        event:
+          type: string
+          enum: [PURGE]
+        data:
+          type: object
+          required: [host]
+          properties:
+            host:
+              $ref: "#/components/schemas/Name"

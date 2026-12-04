@@ -113,6 +113,15 @@ type Handler interface {
 	//
 	// GET /v1/projects/{project}/backends
 	ListBackends(ctx context.Context, params ListBackendsParams) (*BackendList, error)
+	// ListLoadBalancerHostAssignments implements listLoadBalancerHostAssignments operation.
+	//
+	// 主机应落地的 LoadBalancer（ADR-0022）：全部项目中未在删除的
+	// LoadBalancer，Backend 已展开。删除中的 LoadBalancer 不再分配，agent
+	// 移除它的本机配置。主机删除中时 purge 为 true、没有分配：agent
+	// 清空本机配置后报告 purged。 平台 admin 与该主机的 agent 可以读取。.
+	//
+	// GET /v1/platform/loadbalancerhosts/{name}/assignments
+	ListLoadBalancerHostAssignments(ctx context.Context, params ListLoadBalancerHostAssignmentsParams) (*HostAssignments, error)
 	// ListLoadBalancerHosts implements listLoadBalancerHosts operation.
 	//
 	// 全部 LB 主机。要求平台 admin。.
@@ -167,6 +176,17 @@ type Handler interface {
 	//
 	// PUT /v1/platform/loadbalancerhosts/{name}/status
 	ReplaceLoadBalancerHostStatus(ctx context.Context, req *LoadBalancerHostStatus, params ReplaceLoadBalancerHostStatusParams) (*LoadBalancerHost, error)
+	// WatchLoadBalancerHostAssignments implements watchLoadBalancerHostAssignments operation.
+	//
+	// 从 revision（通常取自 list）之后推送分配的变化，与 list
+	// 衔接不漏；事件是幂等的，重连后可能再次收到已经收到的 状态。一个
+	// Backend 的变化可能同时改变多个分配：同一 revision 的事件只有最后一个带
+	// id，从它重连不会跳过其余的。 主机开始删除时推送
+	// PURGE，之后不再推送分配；主机移除时流结束。断线重连时 Last-Event-ID
+	// 优先于 revision。 起点已不在保留范围内时返回 410，客户端应重新 list。.
+	//
+	// GET /v1/platform/loadbalancerhosts/{name}/assignments:watch
+	WatchLoadBalancerHostAssignments(ctx context.Context, params WatchLoadBalancerHostAssignmentsParams) (*WatchLoadBalancerHostAssignmentsOK, error)
 	// WatchLoadBalancers implements watchLoadBalancers operation.
 	//
 	// 从 revision（通常取自 list）之后推送项目中 LoadBalancer

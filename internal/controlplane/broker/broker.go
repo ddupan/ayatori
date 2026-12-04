@@ -1,7 +1,7 @@
 // Package broker 是控制面的变更分发点（ADR-0029「变更 broker 与 watch」）：从 store 按提交顺序读取
 // 变更，保存在内存窗口中，分发给订阅方。先例是 kube-apiserver 的 watch cache。
 //
-// 契约：订阅方从某个 revision 开始，收到其后同类对象的全部变更，单对象有序，同一事务的变更按记录
+// 契约：订阅方从某个 revision 开始，收到其后所订阅各类对象的全部变更，单对象有序，同一事务的变更按记录
 // 顺序；revision 早于窗口时返回 ErrRevisionTooOld，积压超过上限时以 ErrFellBehind 结束，两者都
 // 意味着订阅方应重新 list。
 package broker
@@ -10,6 +10,7 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"slices"
 	"sync"
 	"time"
 
@@ -167,9 +168,9 @@ func (b *Broker) trim() {
 	b.window = b.window[drop:]
 }
 
-// Subscribe 从 from 之后开始订阅 kind 的变更。from 可以晚于 broker 已读到的位置（例如刚从数据库
-// list 得到），broker 读到后照常送达。
-func (b *Broker) Subscribe(ctx context.Context, kind string, from store.Revision) (*Subscription, error) {
+// Subscribe 从 from 之后开始订阅 kinds 的变更，各类变更按提交顺序交错送达。from 可以晚于 broker 已读到的
+// 位置（例如刚从数据库 list 得到），broker 读到后照常送达。
+func (b *Broker) Subscribe(ctx context.Context, from store.Revision, kinds ...string) (*Subscription, error) {
 	select {
 	case <-ctx.Done():
 		return nil, ctx.Err()
@@ -180,7 +181,7 @@ func (b *Broker) Subscribe(ctx context.Context, kind string, from store.Revision
 	if from < b.start {
 		return nil, ErrRevisionTooOld
 	}
-	sub := &Subscription{broker: b, kind: kind, after: from, wake: make(chan struct{}, 1)}
+	sub := &Subscription{broker: b, kinds: kinds, after: from, wake: make(chan struct{}, 1)}
 	for _, event := range b.window {
 		if sub.wants(event) {
 			sub.pending = append(sub.pending, event)
@@ -212,7 +213,7 @@ func (b *Broker) remove(sub *Subscription) {
 // Subscription 是一个订阅。Next 按顺序取出变更；订阅结束后返回结束原因。
 type Subscription struct {
 	broker *Broker
-	kind   string
+	kinds  []string
 	after  store.Revision
 	limit  int
 
@@ -270,7 +271,7 @@ func (s *Subscription) offer(event store.Event) {
 }
 
 func (s *Subscription) wants(event store.Event) bool {
-	return event.Kind == s.kind && event.Revision > s.after
+	return slices.Contains(s.kinds, event.Kind) && event.Revision > s.after
 }
 
 func (s *Subscription) fail(err error) {

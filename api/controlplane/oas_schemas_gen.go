@@ -23,6 +23,312 @@ func (s *ProblemStatusCode) Error() string {
 	return fmt.Sprintf("code %d: %+v", s.StatusCode, s.Response)
 }
 
+// VIP 上的一个端口，引用的 Backend 已展开。.
+// Ref: #/components/schemas/AssignedPort
+type AssignedPort struct {
+	Port        Port     `json:"port"`
+	IdleTimeout Duration `json:"idleTimeout"`
+	// 引用的 Backend。它不存在时 endpoints 为空、没有 healthCheck，端口拒绝连接。.
+	Backend       Name                      `json:"backend"`
+	Endpoints     []Endpoint                `json:"endpoints"`
+	ProxyProtocol AssignedPortProxyProtocol `json:"proxyProtocol"`
+	DrainTimeout  Duration                  `json:"drainTimeout"`
+	// 各字段都已给出，不依赖默认值。.
+	HealthCheck OptHealthCheck `json:"healthCheck"`
+}
+
+// GetPort returns the value of Port.
+func (s *AssignedPort) GetPort() Port {
+	return s.Port
+}
+
+// GetIdleTimeout returns the value of IdleTimeout.
+func (s *AssignedPort) GetIdleTimeout() Duration {
+	return s.IdleTimeout
+}
+
+// GetBackend returns the value of Backend.
+func (s *AssignedPort) GetBackend() Name {
+	return s.Backend
+}
+
+// GetEndpoints returns the value of Endpoints.
+func (s *AssignedPort) GetEndpoints() []Endpoint {
+	return s.Endpoints
+}
+
+// GetProxyProtocol returns the value of ProxyProtocol.
+func (s *AssignedPort) GetProxyProtocol() AssignedPortProxyProtocol {
+	return s.ProxyProtocol
+}
+
+// GetDrainTimeout returns the value of DrainTimeout.
+func (s *AssignedPort) GetDrainTimeout() Duration {
+	return s.DrainTimeout
+}
+
+// GetHealthCheck returns the value of HealthCheck.
+func (s *AssignedPort) GetHealthCheck() OptHealthCheck {
+	return s.HealthCheck
+}
+
+// SetPort sets the value of Port.
+func (s *AssignedPort) SetPort(val Port) {
+	s.Port = val
+}
+
+// SetIdleTimeout sets the value of IdleTimeout.
+func (s *AssignedPort) SetIdleTimeout(val Duration) {
+	s.IdleTimeout = val
+}
+
+// SetBackend sets the value of Backend.
+func (s *AssignedPort) SetBackend(val Name) {
+	s.Backend = val
+}
+
+// SetEndpoints sets the value of Endpoints.
+func (s *AssignedPort) SetEndpoints(val []Endpoint) {
+	s.Endpoints = val
+}
+
+// SetProxyProtocol sets the value of ProxyProtocol.
+func (s *AssignedPort) SetProxyProtocol(val AssignedPortProxyProtocol) {
+	s.ProxyProtocol = val
+}
+
+// SetDrainTimeout sets the value of DrainTimeout.
+func (s *AssignedPort) SetDrainTimeout(val Duration) {
+	s.DrainTimeout = val
+}
+
+// SetHealthCheck sets the value of HealthCheck.
+func (s *AssignedPort) SetHealthCheck(val OptHealthCheck) {
+	s.HealthCheck = val
+}
+
+type AssignedPortProxyProtocol string
+
+const (
+	AssignedPortProxyProtocolNone AssignedPortProxyProtocol = "None"
+	AssignedPortProxyProtocolV1   AssignedPortProxyProtocol = "V1"
+	AssignedPortProxyProtocolV2   AssignedPortProxyProtocol = "V2"
+)
+
+// AllValues returns all AssignedPortProxyProtocol values.
+func (AssignedPortProxyProtocol) AllValues() []AssignedPortProxyProtocol {
+	return []AssignedPortProxyProtocol{
+		AssignedPortProxyProtocolNone,
+		AssignedPortProxyProtocolV1,
+		AssignedPortProxyProtocolV2,
+	}
+}
+
+// MarshalText implements encoding.TextMarshaler.
+func (s AssignedPortProxyProtocol) MarshalText() ([]byte, error) {
+	switch s {
+	case AssignedPortProxyProtocolNone:
+		return []byte(s), nil
+	case AssignedPortProxyProtocolV1:
+		return []byte(s), nil
+	case AssignedPortProxyProtocolV2:
+		return []byte(s), nil
+	default:
+		return nil, errors.Errorf("invalid value: %q", s)
+	}
+}
+
+// UnmarshalText implements encoding.TextUnmarshaler.
+func (s *AssignedPortProxyProtocol) UnmarshalText(data []byte) error {
+	switch AssignedPortProxyProtocol(data) {
+	case AssignedPortProxyProtocolNone:
+		*s = AssignedPortProxyProtocolNone
+		return nil
+	case AssignedPortProxyProtocolV1:
+		*s = AssignedPortProxyProtocolV1
+		return nil
+	case AssignedPortProxyProtocolV2:
+		*s = AssignedPortProxyProtocolV2
+		return nil
+	default:
+		return errors.Errorf("invalid value: %q", data)
+	}
+}
+
+// 分配给主机的一个 LoadBalancer，主机按它收敛本机代理配置。.
+// Ref: #/components/schemas/Assignment
+type Assignment struct {
+	Project Name `json:"project"`
+	Name    Name `json:"name"`
+	// 区分同名重建的对象：本机配置按 uid 命名。.
+	UID uuid.UUID `json:"uid"`
+	// VIP。.
+	Address netip.Addr `json:"address"`
+	// 这份期望配置的摘要；本机配置与之一致时，agent 在 status.loadBalancers[].digest
+	// 中原样报告。.
+	Digest string         `json:"digest"`
+	Ports  []AssignedPort `json:"ports"`
+}
+
+// GetProject returns the value of Project.
+func (s *Assignment) GetProject() Name {
+	return s.Project
+}
+
+// GetName returns the value of Name.
+func (s *Assignment) GetName() Name {
+	return s.Name
+}
+
+// GetUID returns the value of UID.
+func (s *Assignment) GetUID() uuid.UUID {
+	return s.UID
+}
+
+// GetAddress returns the value of Address.
+func (s *Assignment) GetAddress() netip.Addr {
+	return s.Address
+}
+
+// GetDigest returns the value of Digest.
+func (s *Assignment) GetDigest() string {
+	return s.Digest
+}
+
+// GetPorts returns the value of Ports.
+func (s *Assignment) GetPorts() []AssignedPort {
+	return s.Ports
+}
+
+// SetProject sets the value of Project.
+func (s *Assignment) SetProject(val Name) {
+	s.Project = val
+}
+
+// SetName sets the value of Name.
+func (s *Assignment) SetName(val Name) {
+	s.Name = val
+}
+
+// SetUID sets the value of UID.
+func (s *Assignment) SetUID(val uuid.UUID) {
+	s.UID = val
+}
+
+// SetAddress sets the value of Address.
+func (s *Assignment) SetAddress(val netip.Addr) {
+	s.Address = val
+}
+
+// SetDigest sets the value of Digest.
+func (s *Assignment) SetDigest(val string) {
+	s.Digest = val
+}
+
+// SetPorts sets the value of Ports.
+func (s *Assignment) SetPorts(val []AssignedPort) {
+	s.Ports = val
+}
+
+// 分配出现（ADDED）、可能已变化（MODIFIED）或不再分配（DELETED，data
+// 是最后的分配）。.
+// Ref: #/components/schemas/AssignmentEvent
+type AssignmentEvent struct {
+	// 只在同一 revision 的最后一个事件上给出。.
+	ID    string               `json:"id"`
+	Event AssignmentEventEvent `json:"event"`
+	Data  Assignment           `json:"data"`
+	Retry OptInt               `json:"retry"`
+}
+
+// GetID returns the value of ID.
+func (s *AssignmentEvent) GetID() string {
+	return s.ID
+}
+
+// GetEvent returns the value of Event.
+func (s *AssignmentEvent) GetEvent() AssignmentEventEvent {
+	return s.Event
+}
+
+// GetData returns the value of Data.
+func (s *AssignmentEvent) GetData() Assignment {
+	return s.Data
+}
+
+// GetRetry returns the value of Retry.
+func (s *AssignmentEvent) GetRetry() OptInt {
+	return s.Retry
+}
+
+// SetID sets the value of ID.
+func (s *AssignmentEvent) SetID(val string) {
+	s.ID = val
+}
+
+// SetEvent sets the value of Event.
+func (s *AssignmentEvent) SetEvent(val AssignmentEventEvent) {
+	s.Event = val
+}
+
+// SetData sets the value of Data.
+func (s *AssignmentEvent) SetData(val Assignment) {
+	s.Data = val
+}
+
+// SetRetry sets the value of Retry.
+func (s *AssignmentEvent) SetRetry(val OptInt) {
+	s.Retry = val
+}
+
+type AssignmentEventEvent string
+
+const (
+	AssignmentEventEventADDED    AssignmentEventEvent = "ADDED"
+	AssignmentEventEventMODIFIED AssignmentEventEvent = "MODIFIED"
+	AssignmentEventEventDELETED  AssignmentEventEvent = "DELETED"
+)
+
+// AllValues returns all AssignmentEventEvent values.
+func (AssignmentEventEvent) AllValues() []AssignmentEventEvent {
+	return []AssignmentEventEvent{
+		AssignmentEventEventADDED,
+		AssignmentEventEventMODIFIED,
+		AssignmentEventEventDELETED,
+	}
+}
+
+// MarshalText implements encoding.TextMarshaler.
+func (s AssignmentEventEvent) MarshalText() ([]byte, error) {
+	switch s {
+	case AssignmentEventEventADDED:
+		return []byte(s), nil
+	case AssignmentEventEventMODIFIED:
+		return []byte(s), nil
+	case AssignmentEventEventDELETED:
+		return []byte(s), nil
+	default:
+		return nil, errors.Errorf("invalid value: %q", s)
+	}
+}
+
+// UnmarshalText implements encoding.TextUnmarshaler.
+func (s *AssignmentEventEvent) UnmarshalText(data []byte) error {
+	switch AssignmentEventEvent(data) {
+	case AssignmentEventEventADDED:
+		*s = AssignmentEventEventADDED
+		return nil
+	case AssignmentEventEventMODIFIED:
+		*s = AssignmentEventEventMODIFIED
+		return nil
+	case AssignmentEventEventDELETED:
+		*s = AssignmentEventEventDELETED
+		return nil
+	default:
+		return errors.Errorf("invalid value: %q", data)
+	}
+}
+
 // Ref: #/components/schemas/AuditChange
 type AuditChange struct {
 	Kind   string            `json:"kind"`
@@ -743,6 +1049,8 @@ type DeleteProjectNoContent struct{}
 // DeleteProjectRoleBindingNoContent is response for DeleteProjectRoleBinding operation.
 type DeleteProjectRoleBindingNoContent struct{}
 
+type Duration time.Duration
+
 // Ref: #/components/schemas/Endpoint
 type Endpoint struct {
 	// IP 地址或 DNS 名称；DNS 名称由数据面周期解析。.
@@ -937,6 +1245,44 @@ func (s *HostAgent) SetLastSeen(val OptDateTime) {
 // SetConnected sets the value of Connected.
 func (s *HostAgent) SetConnected(val bool) {
 	s.Connected = val
+}
+
+// Ref: #/components/schemas/HostAssignments
+type HostAssignments struct {
+	// 主机删除中：清空本机全部配置后报告 purged。为 true 时没有分配。.
+	Purge    bool         `json:"purge"`
+	Items    []Assignment `json:"items"`
+	Revision string       `json:"revision"`
+}
+
+// GetPurge returns the value of Purge.
+func (s *HostAssignments) GetPurge() bool {
+	return s.Purge
+}
+
+// GetItems returns the value of Items.
+func (s *HostAssignments) GetItems() []Assignment {
+	return s.Items
+}
+
+// GetRevision returns the value of Revision.
+func (s *HostAssignments) GetRevision() string {
+	return s.Revision
+}
+
+// SetPurge sets the value of Purge.
+func (s *HostAssignments) SetPurge(val bool) {
+	s.Purge = val
+}
+
+// SetItems sets the value of Items.
+func (s *HostAssignments) SetItems(val []Assignment) {
+	s.Items = val
+}
+
+// SetRevision sets the value of Revision.
+func (s *HostAssignments) SetRevision(val string) {
+	s.Revision = val
 }
 
 // Ref: #/components/schemas/HostLoadBalancer
@@ -2606,6 +2952,103 @@ func (s *ProjectList) SetRevision(val string) {
 	s.Revision = val
 }
 
+// 主机开始删除。.
+// Ref: #/components/schemas/PurgeEvent
+type PurgeEvent struct {
+	ID    string          `json:"id"`
+	Event PurgeEventEvent `json:"event"`
+	Data  PurgeEventData  `json:"data"`
+	Retry OptInt          `json:"retry"`
+}
+
+// GetID returns the value of ID.
+func (s *PurgeEvent) GetID() string {
+	return s.ID
+}
+
+// GetEvent returns the value of Event.
+func (s *PurgeEvent) GetEvent() PurgeEventEvent {
+	return s.Event
+}
+
+// GetData returns the value of Data.
+func (s *PurgeEvent) GetData() PurgeEventData {
+	return s.Data
+}
+
+// GetRetry returns the value of Retry.
+func (s *PurgeEvent) GetRetry() OptInt {
+	return s.Retry
+}
+
+// SetID sets the value of ID.
+func (s *PurgeEvent) SetID(val string) {
+	s.ID = val
+}
+
+// SetEvent sets the value of Event.
+func (s *PurgeEvent) SetEvent(val PurgeEventEvent) {
+	s.Event = val
+}
+
+// SetData sets the value of Data.
+func (s *PurgeEvent) SetData(val PurgeEventData) {
+	s.Data = val
+}
+
+// SetRetry sets the value of Retry.
+func (s *PurgeEvent) SetRetry(val OptInt) {
+	s.Retry = val
+}
+
+type PurgeEventData struct {
+	Host Name `json:"host"`
+}
+
+// GetHost returns the value of Host.
+func (s *PurgeEventData) GetHost() Name {
+	return s.Host
+}
+
+// SetHost sets the value of Host.
+func (s *PurgeEventData) SetHost(val Name) {
+	s.Host = val
+}
+
+type PurgeEventEvent string
+
+const (
+	PurgeEventEventPURGE PurgeEventEvent = "PURGE"
+)
+
+// AllValues returns all PurgeEventEvent values.
+func (PurgeEventEvent) AllValues() []PurgeEventEvent {
+	return []PurgeEventEvent{
+		PurgeEventEventPURGE,
+	}
+}
+
+// MarshalText implements encoding.TextMarshaler.
+func (s PurgeEventEvent) MarshalText() ([]byte, error) {
+	switch s {
+	case PurgeEventEventPURGE:
+		return []byte(s), nil
+	default:
+		return nil, errors.Errorf("invalid value: %q", s)
+	}
+}
+
+// UnmarshalText implements encoding.TextUnmarshaler.
+func (s *PurgeEventEvent) UnmarshalText(data []byte) error {
+	switch PurgeEventEvent(data) {
+	case PurgeEventEventPURGE:
+		*s = PurgeEventEventPURGE
+		return nil
+	default:
+		return errors.Errorf("invalid value: %q", data)
+	}
+}
+
 // Ref: #/components/schemas/ReplaceBackend
 type ReplaceBackend struct {
 	Spec BackendSpec `json:"spec"`
@@ -2799,6 +3242,371 @@ func (s *RoleBindingState) UnmarshalText(data []byte) error {
 type Subject string
 
 type Target string
+
+// WatchLoadBalancerHostAssignmentsOKClient reads events from the WatchLoadBalancerHostAssignmentsOK SSE stream.
+type WatchLoadBalancerHostAssignmentsOKClient interface {
+	sse.Client[WatchLoadBalancerHostAssignmentsOKEvent]
+}
+
+// WatchLoadBalancerHostAssignmentsOKSender sends events to the WatchLoadBalancerHostAssignmentsOK SSE stream.
+type WatchLoadBalancerHostAssignmentsOKSender interface {
+	sse.Sender[WatchLoadBalancerHostAssignmentsOKEvent]
+}
+
+// WatchLoadBalancerHostAssignmentsOK is a Server-Sent Events response stream.
+type WatchLoadBalancerHostAssignmentsOK struct {
+	// Events writes the stream events.
+	//
+	// It is called by the generated server after the response headers are
+	// sent, until it returns. A nil Events sends an empty stream.
+	//
+	// Events is not used by the generated client.
+	Events func(ctx context.Context, s WatchLoadBalancerHostAssignmentsOKSender) error
+	// KeepAlive keeps an idle connection open while Events runs. It is called
+	// concurrently with Events and shares the same sender, which is safe for
+	// concurrent use. It should return when its context is canceled, which
+	// happens once Events returns.
+	//
+	// If nil, a "keep-alive" comment is sent every [sse.DefaultKeepAliveInterval].
+	// Set it to a function that returns immediately to disable keep-alive.
+	//
+	// KeepAlive is not used by the generated client.
+	KeepAlive func(ctx context.Context, s WatchLoadBalancerHostAssignmentsOKSender) error
+	resp      *http.Response
+	decoder   *sse.Decoder
+	connect   sseConnectFunc
+	options   sseClientConfig
+	stateMu   sync.RWMutex
+	state     sse.State
+	latestErr error
+	closed    atomic.Bool
+	closeCh   chan struct{}
+	closeOnce sync.Once
+}
+
+func (s *WatchLoadBalancerHostAssignmentsOK) initSSEStream(
+	connect sseConnectFunc,
+	options sseClientConfig,
+) {
+	s.stateMu.Lock()
+	defer s.stateMu.Unlock()
+	if s.resp != nil {
+		s.decoder = newSSEResponseDecoder(s.resp, options)
+	}
+	s.connect = connect
+	s.options = options
+	s.state = sse.StateOpen
+	s.latestErr = nil
+	s.closeCh = make(chan struct{})
+}
+
+// State returns the current stream state and the latest terminal or current reconnect error.
+func (s *WatchLoadBalancerHostAssignmentsOK) State() (state sse.State, latestErr error) {
+	s.stateMu.RLock()
+	defer s.stateMu.RUnlock()
+	return s.state, s.latestErr
+}
+
+func (s *WatchLoadBalancerHostAssignmentsOK) setState(state sse.State, latestErr error) {
+	s.stateMu.Lock()
+	s.state = state
+	s.latestErr = latestErr
+	s.stateMu.Unlock()
+}
+
+func (s *WatchLoadBalancerHostAssignmentsOK) withCloseContext(ctx context.Context,
+) (context.Context, context.CancelFunc) {
+	reconnectCtx, cancel := context.WithCancel(ctx)
+	if s.closed.Load() {
+		cancel()
+		return reconnectCtx, func() {}
+	}
+	if s.closeCh == nil {
+		return reconnectCtx, cancel
+	}
+
+	go func() {
+		select {
+		case <-s.closeCh:
+			cancel()
+		case <-reconnectCtx.Done():
+		}
+	}()
+	return reconnectCtx, cancel
+}
+
+// Close closes the current stream and stops further reconnect attempts.
+func (s *WatchLoadBalancerHostAssignmentsOK) Close() error {
+	if !s.closed.CompareAndSwap(false, true) {
+		return nil
+	}
+	s.stateMu.Lock()
+	resp := s.resp
+	s.resp = nil
+	s.decoder = nil
+	closeCh := s.closeCh
+	s.state = sse.StateClosed
+	s.latestErr = sse.ErrStreamClosed
+	s.stateMu.Unlock()
+
+	if closeCh != nil {
+		s.closeOnce.Do(func() {
+			close(closeCh)
+		})
+	}
+
+	if resp == nil || resp.Body == nil {
+		return nil
+	}
+	return resp.Body.Close()
+}
+
+// Next returns the next event from the stream, reconnecting when needed.
+func (s *WatchLoadBalancerHostAssignmentsOK) Next(ctx context.Context,
+) (WatchLoadBalancerHostAssignmentsOKEvent, error) {
+	for {
+		s.stateMu.RLock()
+		resp, decoder, connect, options, latestErr := s.resp, s.decoder, s.connect, s.options, s.latestErr
+		s.stateMu.RUnlock()
+		if s.closed.Load() {
+			var event WatchLoadBalancerHostAssignmentsOKEvent
+			return event, sse.ErrStreamClosed
+		}
+		if decoder == nil {
+			// No decoder means the stream is already terminal.
+			if latestErr == nil {
+				latestErr = sse.ErrStreamClosed
+			}
+			s.setState(sse.StateClosed, latestErr)
+			var event WatchLoadBalancerHostAssignmentsOKEvent
+			return event, latestErr
+		}
+		raw, err := decoder.Decode()
+		if err == nil {
+			s.setState(sse.StateOpen, nil)
+			return s.decodeEvent(raw)
+		}
+		// Special case, on ErrEventTooLarge the current event is drained
+		// without closing the stream.
+		if errors.Is(err, sse.ErrEventTooLarge) {
+			s.setState(sse.StateOpen, err)
+			var event WatchLoadBalancerHostAssignmentsOKEvent
+			return event, err
+		}
+		if !sse.IsReconnectableError(err) {
+			s.setState(sse.StateClosed, err)
+			var event WatchLoadBalancerHostAssignmentsOKEvent
+			return event, err
+		}
+		if connect == nil {
+			// Without a reconnect function, a reconnectable read error
+			// becomes terminal.
+			s.setState(sse.StateClosed, sse.ErrStreamClosed)
+			var event WatchLoadBalancerHostAssignmentsOKEvent
+			return event, sse.ErrStreamClosed
+		}
+
+		s.setState(sse.StateConnecting, err)
+		reconnectCtx, cancel := s.withCloseContext(ctx)
+		nextResp, nextDecoder, err := reconnectSSE(reconnectCtx, resp, decoder, connect, options, s)
+		cancel()
+		if s.closed.Load() {
+			if nextResp != nil && nextResp.Body != nil {
+				_ = nextResp.Body.Close()
+			}
+			var event WatchLoadBalancerHostAssignmentsOKEvent
+			return event, sse.ErrStreamClosed
+		}
+		if err != nil {
+			s.stateMu.Lock()
+			s.resp = nil
+			s.decoder = nil
+			s.stateMu.Unlock()
+			s.setState(sse.StateClosed, err)
+			var event WatchLoadBalancerHostAssignmentsOKEvent
+			return event, err
+		}
+		s.stateMu.Lock()
+		s.resp = nextResp
+		s.decoder = nextDecoder
+		s.stateMu.Unlock()
+		s.setState(sse.StateOpen, nil)
+	}
+}
+
+// All iterates over stream events until the stream is closed, reconnecting when needed.
+func (s *WatchLoadBalancerHostAssignmentsOK) All(ctx context.Context,
+) iter.Seq2[WatchLoadBalancerHostAssignmentsOKEvent, error] {
+	return func(yield func(WatchLoadBalancerHostAssignmentsOKEvent, error) bool) {
+		for {
+			event, err := s.Next(ctx)
+			if err != nil {
+				if !sse.IsReconnectableError(err) {
+					return
+				}
+				var zero WatchLoadBalancerHostAssignmentsOKEvent
+				if !yield(zero, err) {
+					return
+				}
+				continue
+			}
+			if !yield(event, nil) {
+				return
+			}
+		}
+	}
+}
+
+func (s *WatchLoadBalancerHostAssignmentsOK) decodeEvent(raw sse.Event,
+) (WatchLoadBalancerHostAssignmentsOKEvent, error) {
+	e := jx.GetEncoder()
+	e.ObjStart()
+	e.FieldStart("id")
+	e.Str(raw.ID)
+	e.FieldStart("event")
+	e.Str(raw.Type)
+	e.FieldStart("data")
+	switch raw.Type {
+	case "ADDED":
+		e.Raw([]byte(raw.Data))
+	case "DELETED":
+		e.Raw([]byte(raw.Data))
+	case "MODIFIED":
+		e.Raw([]byte(raw.Data))
+	case "PURGE":
+		e.Raw([]byte(raw.Data))
+	default:
+		if jx.Valid([]byte(raw.Data)) {
+			e.Raw([]byte(raw.Data))
+		} else {
+			e.Str(raw.Data)
+		}
+	}
+	if raw.Retry != nil {
+		e.FieldStart("retry")
+		e.Int(int((*raw.Retry) / time.Millisecond))
+	}
+	e.ObjEnd()
+	buf := e.Bytes()
+	jx.PutEncoder(e)
+
+	d := jx.DecodeBytes(buf)
+	var event WatchLoadBalancerHostAssignmentsOKEvent
+	if err := func() error {
+		if err := event.Decode(d); err != nil {
+			return err
+		}
+		if err := d.Skip(); err != io.EOF {
+			return errors.New("unexpected trailing data")
+		}
+		return nil
+	}(); err != nil {
+		return event, err
+	}
+	if err := func() error {
+		if err := event.Validate(); err != nil {
+			return err
+		}
+		return nil
+	}(); err != nil {
+		return event, errors.Wrap(err, "validate")
+	}
+	return event, nil
+}
+
+// WatchLoadBalancerHostAssignmentsOKEvent represents sum type.
+type WatchLoadBalancerHostAssignmentsOKEvent struct {
+	// Type selects the active sum variant, switch on this field.
+	Type            WatchLoadBalancerHostAssignmentsOKEventType
+	AssignmentEvent AssignmentEvent
+	PurgeEvent      PurgeEvent
+}
+
+// WatchLoadBalancerHostAssignmentsOKEventType is oneOf type of WatchLoadBalancerHostAssignmentsOKEvent.
+type WatchLoadBalancerHostAssignmentsOKEventType string
+
+// Possible values for WatchLoadBalancerHostAssignmentsOKEventType.
+const (
+	WatchLoadBalancerHostAssignmentsOKEventADDEDWatchLoadBalancerHostAssignmentsOKEvent    WatchLoadBalancerHostAssignmentsOKEventType = "ADDED"
+	WatchLoadBalancerHostAssignmentsOKEventDELETEDWatchLoadBalancerHostAssignmentsOKEvent  WatchLoadBalancerHostAssignmentsOKEventType = "DELETED"
+	WatchLoadBalancerHostAssignmentsOKEventMODIFIEDWatchLoadBalancerHostAssignmentsOKEvent WatchLoadBalancerHostAssignmentsOKEventType = "MODIFIED"
+	PurgeEventWatchLoadBalancerHostAssignmentsOKEvent                                      WatchLoadBalancerHostAssignmentsOKEventType = "PURGE"
+)
+
+// IsAssignmentEvent reports whether WatchLoadBalancerHostAssignmentsOKEvent is AssignmentEvent.
+func (s WatchLoadBalancerHostAssignmentsOKEvent) IsAssignmentEvent() bool {
+	switch s.Type {
+	case WatchLoadBalancerHostAssignmentsOKEventADDEDWatchLoadBalancerHostAssignmentsOKEvent, WatchLoadBalancerHostAssignmentsOKEventDELETEDWatchLoadBalancerHostAssignmentsOKEvent, WatchLoadBalancerHostAssignmentsOKEventMODIFIEDWatchLoadBalancerHostAssignmentsOKEvent:
+		return true
+	default:
+		return false
+	}
+}
+
+// IsPurgeEvent reports whether WatchLoadBalancerHostAssignmentsOKEvent is PurgeEvent.
+func (s WatchLoadBalancerHostAssignmentsOKEvent) IsPurgeEvent() bool {
+	return s.Type == PurgeEventWatchLoadBalancerHostAssignmentsOKEvent
+}
+
+// SetAssignmentEvent sets WatchLoadBalancerHostAssignmentsOKEvent to AssignmentEvent.
+// panics if `t` is not associated with AssignmentEvent
+func (s *WatchLoadBalancerHostAssignmentsOKEvent) SetAssignmentEvent(t WatchLoadBalancerHostAssignmentsOKEventType, v AssignmentEvent) {
+	s.Type = t
+	s.AssignmentEvent = v
+	if !s.IsAssignmentEvent() {
+		panic(fmt.Errorf("invariant: %v is not AssignmentEvent", t))
+	}
+}
+
+// GetAssignmentEvent returns AssignmentEvent and true boolean if WatchLoadBalancerHostAssignmentsOKEvent is AssignmentEvent.
+func (s WatchLoadBalancerHostAssignmentsOKEvent) GetAssignmentEvent() (v AssignmentEvent, ok bool) {
+	if !s.IsAssignmentEvent() {
+		return v, false
+	}
+	return s.AssignmentEvent, true
+}
+
+// NewWatchLoadBalancerHostAssignmentsOKEventADDEDWatchLoadBalancerHostAssignmentsOKEvent returns new WatchLoadBalancerHostAssignmentsOKEvent from AssignmentEvent.
+func NewWatchLoadBalancerHostAssignmentsOKEventADDEDWatchLoadBalancerHostAssignmentsOKEvent(v AssignmentEvent) WatchLoadBalancerHostAssignmentsOKEvent {
+	var s WatchLoadBalancerHostAssignmentsOKEvent
+	s.SetAssignmentEvent(WatchLoadBalancerHostAssignmentsOKEventADDEDWatchLoadBalancerHostAssignmentsOKEvent, v)
+	return s
+}
+
+// NewWatchLoadBalancerHostAssignmentsOKEventDELETEDWatchLoadBalancerHostAssignmentsOKEvent returns new WatchLoadBalancerHostAssignmentsOKEvent from AssignmentEvent.
+func NewWatchLoadBalancerHostAssignmentsOKEventDELETEDWatchLoadBalancerHostAssignmentsOKEvent(v AssignmentEvent) WatchLoadBalancerHostAssignmentsOKEvent {
+	var s WatchLoadBalancerHostAssignmentsOKEvent
+	s.SetAssignmentEvent(WatchLoadBalancerHostAssignmentsOKEventDELETEDWatchLoadBalancerHostAssignmentsOKEvent, v)
+	return s
+}
+
+// NewWatchLoadBalancerHostAssignmentsOKEventMODIFIEDWatchLoadBalancerHostAssignmentsOKEvent returns new WatchLoadBalancerHostAssignmentsOKEvent from AssignmentEvent.
+func NewWatchLoadBalancerHostAssignmentsOKEventMODIFIEDWatchLoadBalancerHostAssignmentsOKEvent(v AssignmentEvent) WatchLoadBalancerHostAssignmentsOKEvent {
+	var s WatchLoadBalancerHostAssignmentsOKEvent
+	s.SetAssignmentEvent(WatchLoadBalancerHostAssignmentsOKEventMODIFIEDWatchLoadBalancerHostAssignmentsOKEvent, v)
+	return s
+}
+
+// SetPurgeEvent sets WatchLoadBalancerHostAssignmentsOKEvent to PurgeEvent.
+func (s *WatchLoadBalancerHostAssignmentsOKEvent) SetPurgeEvent(v PurgeEvent) {
+	s.Type = PurgeEventWatchLoadBalancerHostAssignmentsOKEvent
+	s.PurgeEvent = v
+}
+
+// GetPurgeEvent returns PurgeEvent and true boolean if WatchLoadBalancerHostAssignmentsOKEvent is PurgeEvent.
+func (s WatchLoadBalancerHostAssignmentsOKEvent) GetPurgeEvent() (v PurgeEvent, ok bool) {
+	if !s.IsPurgeEvent() {
+		return v, false
+	}
+	return s.PurgeEvent, true
+}
+
+// NewPurgeEventWatchLoadBalancerHostAssignmentsOKEvent returns new WatchLoadBalancerHostAssignmentsOKEvent from PurgeEvent.
+func NewPurgeEventWatchLoadBalancerHostAssignmentsOKEvent(v PurgeEvent) WatchLoadBalancerHostAssignmentsOKEvent {
+	var s WatchLoadBalancerHostAssignmentsOKEvent
+	s.SetPurgeEvent(v)
+	return s
+}
 
 // WatchLoadBalancersOKClient reads events from the WatchLoadBalancersOK SSE stream.
 type WatchLoadBalancersOKClient interface {

@@ -86,12 +86,14 @@ var rules = map[api.OperationName]rule{
 	api.ReplaceLoadBalancerOperation: {relation: "can_update", scope: loadBalancer, written: replaced},
 	api.DeleteLoadBalancerOperation:  {relation: canDelete, scope: loadBalancer, written: http.StatusAccepted},
 
-	api.ListLoadBalancerHostsOperation:         {relation: canManageHosts, scope: platform},
-	api.CreateLoadBalancerHostOperation:        {relation: canManageHosts, scope: platform, written: created},
-	api.GetLoadBalancerHostOperation:           {relation: canGet, scope: loadBalancerHost},
-	api.DeleteLoadBalancerHostOperation:        {relation: canDelete, scope: loadBalancerHost, written: http.StatusAccepted},
-	api.ReplaceLoadBalancerHostStatusOperation: {relation: canReport, scope: loadBalancerHost, written: replaced},
-	api.HeartbeatLoadBalancerHostOperation:     {relation: canReport, scope: loadBalancerHost, written: http.StatusNoContent},
+	api.ListLoadBalancerHostsOperation:            {relation: canManageHosts, scope: platform},
+	api.CreateLoadBalancerHostOperation:           {relation: canManageHosts, scope: platform, written: created},
+	api.GetLoadBalancerHostOperation:              {relation: canGet, scope: loadBalancerHost},
+	api.DeleteLoadBalancerHostOperation:           {relation: canDelete, scope: loadBalancerHost, written: http.StatusAccepted},
+	api.ReplaceLoadBalancerHostStatusOperation:    {relation: canReport, scope: loadBalancerHost, written: replaced},
+	api.HeartbeatLoadBalancerHostOperation:        {relation: canReport, scope: loadBalancerHost, written: http.StatusNoContent},
+	api.ListLoadBalancerHostAssignmentsOperation:  {relation: canGet, scope: loadBalancerHost},
+	api.WatchLoadBalancerHostAssignmentsOperation: {relation: canGet, scope: loadBalancerHost},
 }
 
 const (
