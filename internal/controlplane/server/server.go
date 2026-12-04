@@ -4,13 +4,11 @@ package server
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
-	"fmt"
 	"log/slog"
 	"net/http"
 	"slices"
-	"strings"
+	"time"
 
 	"github.com/ogen-go/ogen/ogenerrors"
 
@@ -29,7 +27,10 @@ type Options struct {
 	// Admins 是始终拥有全部权限的主体（API 上的写法，如 group:ayatori-admins），由部署方声明，不经授权引擎，
 	// 也不能经 API 撤销（ADR-0029「认证、授权与审计」）。
 	Admins []string
-	Logger *slog.Logger
+	// StatusResync 是 LoadBalancer watch 重新判定 status 的间隔：agent 失联只体现在心跳超时上，没有变更事件。
+	// 默认 10s。
+	StatusResync time.Duration
+	Logger       *slog.Logger
 }
 
 func New(resources *resource.Store, changes *broker.Broker, options Options) (http.Handler, error) {
@@ -39,12 +40,15 @@ func New(resources *resource.Store, changes *broker.Broker, options Options) (ht
 	if options.Logger == nil {
 		options.Logger = slog.Default()
 	}
+	if options.StatusResync <= 0 {
+		options.StatusResync = 10 * time.Second
+	}
 	authorizer, err := newAuthorizer(options.Authorizer, resources, options.Admins, options.Logger)
 	if err != nil {
 		return nil, err
 	}
 	h := &handler{resources: resources, changes: changes, authorizer: authorizer, projection: options.Projection,
-		logger: options.Logger}
+		statusResync: options.StatusResync, logger: options.Logger}
 	return api.NewServer(h, security{options.Authenticator}, api.WithMiddleware(authorizer.middleware))
 }
 
@@ -55,11 +59,12 @@ type Projection interface {
 }
 
 type handler struct {
-	resources  *resource.Store
-	changes    *broker.Broker
-	authorizer *authorizer
-	projection Projection
-	logger     *slog.Logger
+	resources    *resource.Store
+	changes      *broker.Broker
+	authorizer   *authorizer
+	projection   Projection
+	statusResync time.Duration
+	logger       *slog.Logger
 }
 
 var errBadRevision = errors.New("revision is not one returned by this API")
@@ -279,63 +284,6 @@ func (h *handler) DeleteLoadBalancer(ctx context.Context, params api.DeleteLoadB
 	}
 	out := toLoadBalancer(lb)
 	return &out, nil
-}
-
-var eventTypes = map[store.EventType]api.LoadBalancerEventEvent{
-	store.Added:    api.LoadBalancerEventEventADDED,
-	store.Modified: api.LoadBalancerEventEventMODIFIED,
-	store.Deleted:  api.LoadBalancerEventEventDELETED,
-}
-
-// WatchLoadBalancers 在返回前完成订阅，起点过期时以 410 拒绝；流在客户端断开或订阅结束（跟不上）时
-// 结束，客户端以最后的事件 id 重连。授权与 list 相同，并对每个事件单独检查：撤销在流中途生效。
-func (h *handler) WatchLoadBalancers(ctx context.Context, params api.WatchLoadBalancersParams) (*api.WatchLoadBalancersOK, error) {
-	project := string(params.Project)
-	visible, err := h.authorizer.visible(ctx, project, canListLoadBalancers, loadBalancerType)
-	if err != nil {
-		return nil, err
-	}
-	from, err := h.watchStart(ctx, params.LastEventID.Or(params.Revision.Value))
-	if err != nil {
-		return nil, err
-	}
-	sub, err := h.changes.Subscribe(ctx, from, resource.KindLoadBalancer)
-	if err != nil {
-		return nil, err
-	}
-	context.AfterFunc(ctx, sub.Close)
-	prefix := project + "/"
-	return &api.WatchLoadBalancersOK{Events: func(ctx context.Context, s api.WatchLoadBalancersOKSender) error {
-		for {
-			event, err := sub.Next(ctx)
-			if err != nil {
-				return err
-			}
-			name, ok := strings.CutPrefix(event.Key, prefix)
-			if !ok {
-				continue
-			}
-			if send, err := visible.event(ctx, h.authorizer, project, name, event.Type); err != nil || !send {
-				if err != nil {
-					return err
-				}
-				continue
-			}
-			var lb resource.LoadBalancer
-			if err := json.Unmarshal(event.Object, &lb); err != nil {
-				return fmt.Errorf("decode change at revision %d: %w", event.Revision, err)
-			}
-			// HACK: 事件 id 只精确到 revision，从它重连会跳过同一 revision 中尚未送达的事件。现在每个写事务
-			// 至多改一个 LoadBalancer，所以不会发生；出现批量写入时把 id 扩展为 revision 加事务内序号。
-			if err := s.Send(ctx, api.LoadBalancerEvent{
-				ID:    formatRevision(event.Revision),
-				Event: eventTypes[event.Type],
-				Data:  toLoadBalancer(lb),
-			}); err != nil {
-				return err
-			}
-		}
-	}}, nil
 }
 
 // watchStart 解析起点；没有给出时从当前 revision 开始，只推送之后的变更。

@@ -329,3 +329,21 @@ func TestForceDeleteRemovesAnUnreachableHost(t *testing.T) {
 	_, err = c.DeleteLoadBalancerHost(t.Context(), api.DeleteLoadBalancerHostParams{Name: lb2, Force: api.NewOptBool(true)})
 	wantStatus(t, err, http.StatusNotFound)
 }
+
+func TestVIPReportGivesAReasonExactlyWhenNotAnnounced(t *testing.T) {
+	c := start(t, broker.Options{})
+	declareHost(t, c, lb1, lb1Agent)
+	agent := c.asWorkload(t, lb1Agent)
+	addr := netip.MustParseAddr("10.62.0.1")
+	for _, vip := range []api.HostVIP{
+		{Address: addr},
+		{Address: addr, Announced: true, Reason: api.NewOptHostVIPReason(api.HostVIPReasonNotAdvertised)},
+	} {
+		_, err := report(agent, t, lb1, api.LoadBalancerHostStatus{Ready: true, Vips: []api.HostVIP{vip}})
+		wantStatus(t, err, http.StatusUnprocessableEntity)
+	}
+	if _, err := report(agent, t, lb1, api.LoadBalancerHostStatus{Ready: true, Vips: []api.HostVIP{
+		{Address: addr, Reason: api.NewOptHostVIPReason(api.HostVIPReasonNotAdvertised)}}}); err != nil {
+		t.Fatal("report:", err)
+	}
+}

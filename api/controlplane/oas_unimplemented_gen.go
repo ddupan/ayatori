@@ -291,8 +291,10 @@ func (UnimplementedHandler) WatchLoadBalancerHostAssignments(ctx context.Context
 // WatchLoadBalancers implements watchLoadBalancers operation.
 //
 // 从 revision（通常取自 list）之后推送项目中 LoadBalancer
-// 的变更；单对象有序，与 list 衔接不漏。 断线重连时 Last-Event-ID 优先于
-// revision。起点已不在保留范围内时返回 410，客户端应重新 list。.
+// 的变更；单对象有序，与 list 衔接不漏。 status
+// 中按主机报告算出的部分变化时也推送 MODIFIED，data 是当时的对象。
+// 断线重连时 Last-Event-ID 优先于 revision。起点已不在保留范围内时返回
+// 410，客户端应重新 list。.
 //
 // GET /v1/projects/{project}/loadbalancers:watch
 func (UnimplementedHandler) WatchLoadBalancers(ctx context.Context, params WatchLoadBalancersParams) (r *WatchLoadBalancersOK, _ error) {

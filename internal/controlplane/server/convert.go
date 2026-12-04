@@ -1,11 +1,14 @@
 package server
 
 import (
+	"slices"
 	"strconv"
+	"strings"
 
 	api "go.ddupan.top/ayatori/api/controlplane"
 	"go.ddupan.top/ayatori/internal/controlplane/resource"
 	"go.ddupan.top/ayatori/internal/controlplane/store"
+	"go.ddupan.top/ayatori/internal/loadbalancer/domain/loadbalancer"
 )
 
 // revision 在 API 上是不透明令牌。
@@ -130,11 +133,52 @@ func toLoadBalancer(lb resource.LoadBalancer) api.LoadBalancer {
 	if lb.Spec.Address.IsValid() {
 		spec.Address = api.NewOptIPv4(lb.Spec.Address)
 	}
-	status := api.LoadBalancerStatus{Address: lb.Address}
+	status := api.LoadBalancerStatus{Address: lb.Address, Conditions: toConditions(lb.Observed),
+		Ports: toPortStatuses(lb.Spec.Ports, lb.Observed.Health())}
 	if lb.Status.Hostname != "" {
 		status.Hostname = api.NewOptString(lb.Status.Hostname)
 	}
 	return api.LoadBalancer{Metadata: toMetadata(lb.Meta), Spec: spec, Status: status}
+}
+
+func toConditions(lb *loadbalancer.LoadBalancer) []api.LoadBalancerCondition {
+	condition := func(typ api.LoadBalancerConditionType, status bool, reason, message string) api.LoadBalancerCondition {
+		c := api.LoadBalancerCondition{Type: typ, Status: status, Reason: reason}
+		if message != "" {
+			c.Message = api.NewOptString(message)
+		}
+		return c
+	}
+	programmed, programmedReason, programmedMessage := lb.Programmed()
+	resolved, resolvedReason, resolvedMessage := lb.ResolvedRefs()
+	ready, readyReason, readyMessage := lb.EndpointsReady()
+	degraded := condition(api.LoadBalancerConditionTypeDegraded, false, loadbalancer.ReasonAllHostsReady, "")
+	if hosts := lb.Degraded(); len(hosts) > 0 {
+		degraded = condition(api.LoadBalancerConditionTypeDegraded, true, loadbalancer.ReasonHostsDegraded,
+			"未就绪的主机："+strings.Join(hosts, ", "))
+	}
+	return []api.LoadBalancerCondition{
+		condition(api.LoadBalancerConditionTypeProgrammed, programmed, programmedReason, programmedMessage),
+		condition(api.LoadBalancerConditionTypeResolvedRefs, resolved, resolvedReason, resolvedMessage),
+		condition(api.LoadBalancerConditionTypeEndpointsReady, ready, readyReason, readyMessage),
+		degraded,
+	}
+}
+
+func toPortStatuses(ports []resource.Port, health []loadbalancer.PortHealth) []api.LoadBalancerPortStatus {
+	out := make([]api.LoadBalancerPortStatus, len(health))
+	for i, port := range health {
+		out[i] = api.LoadBalancerPortStatus{Port: api.Port(port.Port), Endpoints: int32(len(port.Endpoints))}
+		for _, endpoint := range port.Endpoints {
+			if endpoint.Ready() {
+				out[i].ReadyEndpoints++
+			}
+		}
+		if j := slices.IndexFunc(ports, func(p resource.Port) bool { return p.Port == port.Port }); j >= 0 && ports[j].Name != "" {
+			out[i].Name = api.NewOptName(api.Name(ports[j].Name))
+		}
+	}
+	return out
 }
 
 func mapSlice[T, U any](items []T, f func(T) U) []U {

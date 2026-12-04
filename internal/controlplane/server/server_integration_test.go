@@ -45,7 +45,7 @@ const (
 	root = "root"
 )
 
-func start(t *testing.T, options broker.Options) *testServer {
+func start(t *testing.T, options broker.Options, configure ...func(*server.Options)) *testServer {
 	t.Helper()
 	dsn := testenv.PostgreSQLDatabase(t)
 	db, err := store.Open(t.Context(), dsn)
@@ -77,8 +77,12 @@ func start(t *testing.T, options broker.Options) *testServer {
 	}
 	wg.Go(func() { _ = authenticator.Run(ctx) })
 	authorizer := &settled{Engine: engine, projector: projector, resources: resources}
-	handler, err := server.New(resources, changes, server.Options{Authenticator: authenticator, Authorizer: authorizer,
-		Projection: projector, Admins: []string{"user:" + root, "group:" + adminGroup}, Logger: slog.New(slog.DiscardHandler)})
+	serverOptions := server.Options{Authenticator: authenticator, Authorizer: authorizer,
+		Projection: projector, Admins: []string{"user:" + root, "group:" + adminGroup}, Logger: slog.New(slog.DiscardHandler)}
+	for _, f := range configure {
+		f(&serverOptions)
+	}
+	handler, err := server.New(resources, changes, serverOptions)
 	if err != nil {
 		t.Fatal("server:", err)
 	}
@@ -287,9 +291,9 @@ func expectNothingMore(t *testing.T, s *stream) {
 	}
 }
 
-func listRevision(t *testing.T, c *testServer, project string) string {
+func listRevision(t *testing.T, c *testServer) string {
 	t.Helper()
-	list, err := c.ListLoadBalancers(t.Context(), api.ListLoadBalancersParams{Project: api.Name(project)})
+	list, err := c.ListLoadBalancers(t.Context(), api.ListLoadBalancersParams{Project: team})
 	if err != nil {
 		t.Fatal("list:", err)
 	}
@@ -649,7 +653,7 @@ func TestWatchFromRevisionNoLongerRetainedIsGone(t *testing.T) {
 	for _, name := range []string{"a", "b", "c", "d"} {
 		mustCreateLB(t, c, team, name, "")
 	}
-	beforeLast := listRevision(t, c, team)
+	beforeLast := listRevision(t, c)
 	mustCreateLB(t, c, team, "e", "")
 	// 收到最后一次写入，说明 broker 已读到它，窗口已向前移动。
 	caughtUp := watch(t, c, api.WatchLoadBalancersParams{Project: team, Revision: api.NewOptString(beforeLast)})
