@@ -48,10 +48,21 @@ type LoadBalancerHostStatus struct {
 	Purged bool `json:"purged,omitempty"`
 }
 
+// HostVIP 中 Reason 是未宣告的原因：未宣告时必须给出，已宣告时没有。
 type HostVIP struct {
 	Address   netip.Addr `json:"address"`
 	Announced bool       `json:"announced"`
 	Reason    string     `json:"reason,omitempty"`
+}
+
+func (status LoadBalancerHostStatus) validate() error {
+	var p problems
+	for _, vip := range status.VIPs {
+		if vip.Announced == (vip.Reason != "") {
+			p.addf("vip %s: reason is given exactly when it is not announced", vip.Address)
+		}
+	}
+	return p.err()
 }
 
 // HostLoadBalancer 是一个 LoadBalancer 在本机的代理配置事实。
@@ -164,6 +175,9 @@ func (s *Store) DeleteLoadBalancerHost(ctx context.Context, name string, force b
 // UpdateLoadBalancerHostStatus 写入 agent 的报告；与当前相同时不写入。删除中的主机报告 purged 时在同一事务中
 // 移除，返回移除前的最后状态。
 func (s *Store) UpdateLoadBalancerHostStatus(ctx context.Context, name string, status LoadBalancerHostStatus) (LoadBalancerHost, error) {
+	if err := status.validate(); err != nil {
+		return LoadBalancerHost{}, err
+	}
 	var h LoadBalancerHost
 	err := s.write(ctx, func(tx *store.Tx) error {
 		current, err := lock(ctx, tx, scanLoadBalancerHost, loadBalancerHostName(name), selectLoadBalancerHost, name)

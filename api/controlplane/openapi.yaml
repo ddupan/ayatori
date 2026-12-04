@@ -1149,7 +1149,7 @@ components:
           description: 已向路由器宣告。
           type: boolean
         reason:
-          description: 未宣告的原因。
+          description: 未宣告的原因：未宣告时必须给出，已宣告时没有（否则 422）。
           type: string
           enum: [not-local, frontend-not-open, not-advertised]
     HostLoadBalancer:

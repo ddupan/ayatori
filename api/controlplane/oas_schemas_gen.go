@@ -1509,7 +1509,7 @@ type HostVIP struct {
 	Address netip.Addr `json:"address"`
 	// 已向路由器宣告。.
 	Announced bool `json:"announced"`
-	// 未宣告的原因。.
+	// 未宣告的原因：未宣告时必须给出，已宣告时没有（否则 422）。.
 	Reason OptHostVIPReason `json:"reason"`
 }
 
@@ -1543,7 +1543,7 @@ func (s *HostVIP) SetReason(val OptHostVIPReason) {
 	s.Reason = val
 }
 
-// 未宣告的原因。.
+// 未宣告的原因：未宣告时必须给出，已宣告时没有（否则 422）。.
 type HostVIPReason string
 
 const (
