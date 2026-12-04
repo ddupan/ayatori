@@ -4,9 +4,11 @@ name: PR labels
 # feat → feature，fix/perf → fix，类型后带 ! → breaking；ci/docs/test/chore/style/build → skip-changelog
 # （不进发布说明），但 scope 为 deps 的除外：追上游的 Renovate PR（chore(deps)）要列在依赖更新里。
 # 标题改了会重新打。
-# pull_request_target：只读标题、不 checkout PR 的代码，fork 的 PR 也能打标签。
+# 用 pull_request 而不是 pull_request_target：GitHub 自 2026-12 起默认禁止公开仓库使用 pull_request_target
+# （https://gh.io/securely-using-pull_request_target#default-policy-for-pull_request_target），而这里的 PR
+# 都来自本仓库的分支，GITHUB_TOKEN 有声明的写权限。来自 fork 的 PR 拿不到写权限，不会被打标签。
 on:
-  pull_request_target:
+  pull_request:
     types: [opened, edited, reopened]
 
 permissions:
