@@ -1,5 +1,5 @@
-// Package authntest 是 token 签发方的测试替身：以 OIDC discovery 与 JWKS 公布密钥，按测试给出的
-// claims 签发 token，代替 iam-login 与 SPIRE 的 OIDC discovery。
+// Package authntest 是 token 签发方的测试替身：Issuer 以 OIDC discovery 与 JWKS 公布密钥，代替 iam-login；
+// SPIRE 以 Workload API 公布 JWT bundle，代替本机的 SPIRE agent。二者都按测试给出的 claims 签发 token。
 package authntest
 
 import (
@@ -39,7 +39,7 @@ func NewIssuer(t *testing.T) *Issuer {
 	t.Helper()
 	i := &Issuer{}
 	key := newKey(t)
-	i.signer = signer(t, key)
+	i.signer = keySigner(t, key, "k1")
 	jwks := jose.JSONWebKeySet{Keys: []jose.JSONWebKey{{Key: &key.PublicKey, KeyID: "k1", Algorithm: "RS256", Use: "sig"}}}
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /.well-known/openid-configuration", func(w http.ResponseWriter, _ *http.Request) {
@@ -72,7 +72,7 @@ func (i *Issuer) Token(t *testing.T, c Claims) string {
 // Forge 以另一把密钥签发声称来自该签发方的 token。
 func (i *Issuer) Forge(t *testing.T, c Claims) string {
 	t.Helper()
-	return sign(t, signer(t, newKey(t)), i.URL, c)
+	return sign(t, keySigner(t, newKey(t), "k1"), i.URL, c)
 }
 
 func sign(t *testing.T, s jose.Signer, issuer string, c Claims) string {
@@ -102,9 +102,10 @@ func newKey(t *testing.T) *rsa.PrivateKey {
 	return key
 }
 
-func signer(t *testing.T, key *rsa.PrivateKey) jose.Signer {
+func keySigner(t *testing.T, key *rsa.PrivateKey, keyID string) jose.Signer {
 	t.Helper()
-	s, err := jose.NewSigner(jose.SigningKey{Algorithm: jose.RS256, Key: jose.JSONWebKey{Key: key, KeyID: "k1"}}, nil)
+	s, err := jose.NewSigner(jose.SigningKey{Algorithm: jose.RS256, Key: jose.JSONWebKey{Key: key, KeyID: keyID}},
+		(&jose.SignerOptions{}).WithType("JWT"))
 	if err != nil {
 		t.Fatal(err)
 	}
