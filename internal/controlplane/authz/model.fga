@@ -18,6 +18,7 @@ type platform
     define can_list_projects: admin
     define can_create_project: admin
     define can_manage_role_bindings: admin
+    define can_read_audit: admin
 
 type project
   relations
@@ -38,6 +39,8 @@ type project
     define can_read_backends: view or service
     define can_write_backends: edit
     define can_manage_role_bindings: admin
+    # 项目删除后仍可读取：admin from platform 不依赖项目存在。
+    define can_read_audit: admin
 
 type loadbalancer
   relations

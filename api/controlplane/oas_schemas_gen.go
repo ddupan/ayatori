@@ -23,6 +23,360 @@ func (s *ProblemStatusCode) Error() string {
 	return fmt.Sprintf("code %d: %+v", s.StatusCode, s.Response)
 }
 
+// Ref: #/components/schemas/AuditChange
+type AuditChange struct {
+	Kind   string            `json:"kind"`
+	Type   AuditChangeType   `json:"type"`
+	Object AuditChangeObject `json:"object"`
+}
+
+// GetKind returns the value of Kind.
+func (s *AuditChange) GetKind() string {
+	return s.Kind
+}
+
+// GetType returns the value of Type.
+func (s *AuditChange) GetType() AuditChangeType {
+	return s.Type
+}
+
+// GetObject returns the value of Object.
+func (s *AuditChange) GetObject() AuditChangeObject {
+	return s.Object
+}
+
+// SetKind sets the value of Kind.
+func (s *AuditChange) SetKind(val string) {
+	s.Kind = val
+}
+
+// SetType sets the value of Type.
+func (s *AuditChange) SetType(val AuditChangeType) {
+	s.Type = val
+}
+
+// SetObject sets the value of Object.
+func (s *AuditChange) SetObject(val AuditChangeObject) {
+	s.Object = val
+}
+
+type AuditChangeObject map[string]jx.Raw
+
+func (s *AuditChangeObject) init() AuditChangeObject {
+	m := *s
+	if m == nil {
+		m = map[string]jx.Raw{}
+		*s = m
+	}
+	return m
+}
+
+type AuditChangeType string
+
+const (
+	AuditChangeTypeADDED    AuditChangeType = "ADDED"
+	AuditChangeTypeMODIFIED AuditChangeType = "MODIFIED"
+	AuditChangeTypeDELETED  AuditChangeType = "DELETED"
+)
+
+// AllValues returns all AuditChangeType values.
+func (AuditChangeType) AllValues() []AuditChangeType {
+	return []AuditChangeType{
+		AuditChangeTypeADDED,
+		AuditChangeTypeMODIFIED,
+		AuditChangeTypeDELETED,
+	}
+}
+
+// MarshalText implements encoding.TextMarshaler.
+func (s AuditChangeType) MarshalText() ([]byte, error) {
+	switch s {
+	case AuditChangeTypeADDED:
+		return []byte(s), nil
+	case AuditChangeTypeMODIFIED:
+		return []byte(s), nil
+	case AuditChangeTypeDELETED:
+		return []byte(s), nil
+	default:
+		return nil, errors.Errorf("invalid value: %q", s)
+	}
+}
+
+// UnmarshalText implements encoding.TextUnmarshaler.
+func (s *AuditChangeType) UnmarshalText(data []byte) error {
+	switch AuditChangeType(data) {
+	case AuditChangeTypeADDED:
+		*s = AuditChangeTypeADDED
+		return nil
+	case AuditChangeTypeMODIFIED:
+		*s = AuditChangeTypeMODIFIED
+		return nil
+	case AuditChangeTypeDELETED:
+		*s = AuditChangeTypeDELETED
+		return nil
+	default:
+		return errors.Errorf("invalid value: %q", data)
+	}
+}
+
+// Ref: #/components/schemas/AuditRecord
+type AuditRecord struct {
+	// 不透明。.
+	ID   string    `json:"id"`
+	Time time.Time `json:"time"`
+	// 调用方，写法同角色绑定的主体；控制面自己的写入（如 LoadBalancer 的
+	// status）为 system:control-plane。.
+	Subject string `json:"subject"`
+	// 调用方 token 中的组。.
+	Groups []string `json:"groups"`
+	// 契约中的 operationId，或控制面内部写入的名称（如 updateLoadBalancerStatus）。.
+	Operation string `json:"operation"`
+	// 请求指向的对象或集合，写作范围内的路径，例如
+	// loadbalancers/web、rolebindings、projects/web。.
+	Target   string              `json:"target"`
+	Decision AuditRecordDecision `json:"decision"`
+	// 允许的依据：部署方声明的管理员，或角色绑定。控制面自己的写入没有。.
+	GrantedBy OptAuditRecordGrantedBy `json:"grantedBy"`
+	// 检查的权限，例如 can_delete。.
+	Permission OptString `json:"permission"`
+	// 响应的 HTTP 状态码；控制面自己的写入没有。.
+	Status OptInt `json:"status"`
+	// 写入提交时的 revision。.
+	Revision OptString `json:"revision"`
+	// 写入的对象；删除时是删除前的最后状态。.
+	Changes []AuditChange `json:"changes"`
+}
+
+// GetID returns the value of ID.
+func (s *AuditRecord) GetID() string {
+	return s.ID
+}
+
+// GetTime returns the value of Time.
+func (s *AuditRecord) GetTime() time.Time {
+	return s.Time
+}
+
+// GetSubject returns the value of Subject.
+func (s *AuditRecord) GetSubject() string {
+	return s.Subject
+}
+
+// GetGroups returns the value of Groups.
+func (s *AuditRecord) GetGroups() []string {
+	return s.Groups
+}
+
+// GetOperation returns the value of Operation.
+func (s *AuditRecord) GetOperation() string {
+	return s.Operation
+}
+
+// GetTarget returns the value of Target.
+func (s *AuditRecord) GetTarget() string {
+	return s.Target
+}
+
+// GetDecision returns the value of Decision.
+func (s *AuditRecord) GetDecision() AuditRecordDecision {
+	return s.Decision
+}
+
+// GetGrantedBy returns the value of GrantedBy.
+func (s *AuditRecord) GetGrantedBy() OptAuditRecordGrantedBy {
+	return s.GrantedBy
+}
+
+// GetPermission returns the value of Permission.
+func (s *AuditRecord) GetPermission() OptString {
+	return s.Permission
+}
+
+// GetStatus returns the value of Status.
+func (s *AuditRecord) GetStatus() OptInt {
+	return s.Status
+}
+
+// GetRevision returns the value of Revision.
+func (s *AuditRecord) GetRevision() OptString {
+	return s.Revision
+}
+
+// GetChanges returns the value of Changes.
+func (s *AuditRecord) GetChanges() []AuditChange {
+	return s.Changes
+}
+
+// SetID sets the value of ID.
+func (s *AuditRecord) SetID(val string) {
+	s.ID = val
+}
+
+// SetTime sets the value of Time.
+func (s *AuditRecord) SetTime(val time.Time) {
+	s.Time = val
+}
+
+// SetSubject sets the value of Subject.
+func (s *AuditRecord) SetSubject(val string) {
+	s.Subject = val
+}
+
+// SetGroups sets the value of Groups.
+func (s *AuditRecord) SetGroups(val []string) {
+	s.Groups = val
+}
+
+// SetOperation sets the value of Operation.
+func (s *AuditRecord) SetOperation(val string) {
+	s.Operation = val
+}
+
+// SetTarget sets the value of Target.
+func (s *AuditRecord) SetTarget(val string) {
+	s.Target = val
+}
+
+// SetDecision sets the value of Decision.
+func (s *AuditRecord) SetDecision(val AuditRecordDecision) {
+	s.Decision = val
+}
+
+// SetGrantedBy sets the value of GrantedBy.
+func (s *AuditRecord) SetGrantedBy(val OptAuditRecordGrantedBy) {
+	s.GrantedBy = val
+}
+
+// SetPermission sets the value of Permission.
+func (s *AuditRecord) SetPermission(val OptString) {
+	s.Permission = val
+}
+
+// SetStatus sets the value of Status.
+func (s *AuditRecord) SetStatus(val OptInt) {
+	s.Status = val
+}
+
+// SetRevision sets the value of Revision.
+func (s *AuditRecord) SetRevision(val OptString) {
+	s.Revision = val
+}
+
+// SetChanges sets the value of Changes.
+func (s *AuditRecord) SetChanges(val []AuditChange) {
+	s.Changes = val
+}
+
+type AuditRecordDecision string
+
+const (
+	AuditRecordDecisionAllowed AuditRecordDecision = "allowed"
+	AuditRecordDecisionDenied  AuditRecordDecision = "denied"
+)
+
+// AllValues returns all AuditRecordDecision values.
+func (AuditRecordDecision) AllValues() []AuditRecordDecision {
+	return []AuditRecordDecision{
+		AuditRecordDecisionAllowed,
+		AuditRecordDecisionDenied,
+	}
+}
+
+// MarshalText implements encoding.TextMarshaler.
+func (s AuditRecordDecision) MarshalText() ([]byte, error) {
+	switch s {
+	case AuditRecordDecisionAllowed:
+		return []byte(s), nil
+	case AuditRecordDecisionDenied:
+		return []byte(s), nil
+	default:
+		return nil, errors.Errorf("invalid value: %q", s)
+	}
+}
+
+// UnmarshalText implements encoding.TextUnmarshaler.
+func (s *AuditRecordDecision) UnmarshalText(data []byte) error {
+	switch AuditRecordDecision(data) {
+	case AuditRecordDecisionAllowed:
+		*s = AuditRecordDecisionAllowed
+		return nil
+	case AuditRecordDecisionDenied:
+		*s = AuditRecordDecisionDenied
+		return nil
+	default:
+		return errors.Errorf("invalid value: %q", data)
+	}
+}
+
+// 允许的依据：部署方声明的管理员，或角色绑定。控制面自己的写入没有。.
+type AuditRecordGrantedBy string
+
+const (
+	AuditRecordGrantedByDeploymentAdmin AuditRecordGrantedBy = "deploymentAdmin"
+	AuditRecordGrantedByRoleBinding     AuditRecordGrantedBy = "roleBinding"
+)
+
+// AllValues returns all AuditRecordGrantedBy values.
+func (AuditRecordGrantedBy) AllValues() []AuditRecordGrantedBy {
+	return []AuditRecordGrantedBy{
+		AuditRecordGrantedByDeploymentAdmin,
+		AuditRecordGrantedByRoleBinding,
+	}
+}
+
+// MarshalText implements encoding.TextMarshaler.
+func (s AuditRecordGrantedBy) MarshalText() ([]byte, error) {
+	switch s {
+	case AuditRecordGrantedByDeploymentAdmin:
+		return []byte(s), nil
+	case AuditRecordGrantedByRoleBinding:
+		return []byte(s), nil
+	default:
+		return nil, errors.Errorf("invalid value: %q", s)
+	}
+}
+
+// UnmarshalText implements encoding.TextUnmarshaler.
+func (s *AuditRecordGrantedBy) UnmarshalText(data []byte) error {
+	switch AuditRecordGrantedBy(data) {
+	case AuditRecordGrantedByDeploymentAdmin:
+		*s = AuditRecordGrantedByDeploymentAdmin
+		return nil
+	case AuditRecordGrantedByRoleBinding:
+		*s = AuditRecordGrantedByRoleBinding
+		return nil
+	default:
+		return errors.Errorf("invalid value: %q", data)
+	}
+}
+
+// Ref: #/components/schemas/AuditRecordList
+type AuditRecordList struct {
+	Items []AuditRecord `json:"items"`
+	// 还有更早的记录时出现，作为下一页的 pageToken。.
+	NextPageToken OptString `json:"nextPageToken"`
+}
+
+// GetItems returns the value of Items.
+func (s *AuditRecordList) GetItems() []AuditRecord {
+	return s.Items
+}
+
+// GetNextPageToken returns the value of NextPageToken.
+func (s *AuditRecordList) GetNextPageToken() OptString {
+	return s.NextPageToken
+}
+
+// SetItems sets the value of Items.
+func (s *AuditRecordList) SetItems(val []AuditRecord) {
+	s.Items = val
+}
+
+// SetNextPageToken sets the value of NextPageToken.
+func (s *AuditRecordList) SetNextPageToken(val OptString) {
+	s.NextPageToken = val
+}
+
 // Ref: #/components/schemas/Backend
 type Backend struct {
 	Metadata Metadata    `json:"metadata"`
@@ -877,6 +1231,52 @@ func (s *Metadata) SetDeletionRequestedAt(val OptDateTime) {
 }
 
 type Name string
+
+// NewOptAuditRecordGrantedBy returns new OptAuditRecordGrantedBy with value set to v.
+func NewOptAuditRecordGrantedBy(v AuditRecordGrantedBy) OptAuditRecordGrantedBy {
+	return OptAuditRecordGrantedBy{
+		Value: v,
+		Set:   true,
+	}
+}
+
+// OptAuditRecordGrantedBy is optional AuditRecordGrantedBy.
+type OptAuditRecordGrantedBy struct {
+	Value AuditRecordGrantedBy
+	Set   bool
+}
+
+// IsSet returns true if OptAuditRecordGrantedBy was set.
+func (o OptAuditRecordGrantedBy) IsSet() bool { return o.Set }
+
+// Reset unsets value.
+func (o *OptAuditRecordGrantedBy) Reset() {
+	var v AuditRecordGrantedBy
+	o.Value = v
+	o.Set = false
+}
+
+// SetTo sets value to v.
+func (o *OptAuditRecordGrantedBy) SetTo(v AuditRecordGrantedBy) {
+	o.Set = true
+	o.Value = v
+}
+
+// Get returns value and boolean that denotes whether value was set.
+func (o OptAuditRecordGrantedBy) Get() (v AuditRecordGrantedBy, ok bool) {
+	if !o.Set {
+		return v, false
+	}
+	return o.Value, true
+}
+
+// Or returns value if set, or given parameter if does not.
+func (o OptAuditRecordGrantedBy) Or(d AuditRecordGrantedBy) AuditRecordGrantedBy {
+	if v, ok := o.Get(); ok {
+		return v
+	}
+	return d
+}
 
 // NewOptBackendSpecProxyProtocol returns new OptBackendSpecProxyProtocol with value set to v.
 func NewOptBackendSpecProxyProtocol(v BackendSpecProxyProtocol) OptBackendSpecProxyProtocol {

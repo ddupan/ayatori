@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"net/http"
 	"sync"
+	"time"
 
 	"go.ddupan.top/ayatori/internal/controlplane/authn"
 	"go.ddupan.top/ayatori/internal/controlplane/authz"
@@ -32,8 +33,15 @@ type Config struct {
 	Authentication authn.Config
 	// Admins 是始终拥有全部权限的主体（如 group:ayatori-admins），见 server.Options。
 	Admins []string
-	Logger *slog.Logger
+	// AuditRetention 是审计记录的保留期，默认 400 天（同 GCP 的 Admin Activity 审计日志）。
+	AuditRetention time.Duration
+	Logger         *slog.Logger
 }
+
+const (
+	defaultAuditRetention = 400 * 24 * time.Hour
+	auditPruneInterval    = time.Hour
+)
 
 type App struct {
 	// Handler 是 HTTP API；Run 返回前其 watch 不会收到变更。
@@ -43,6 +51,9 @@ type App struct {
 	changes   *broker.Broker
 	loops     []*reconcile.Loop
 	projector *projection.Projector
+	resources *resource.Store
+	retention time.Duration
+	logger    *slog.Logger
 }
 
 // New 连接数据库并迁移 schema；Run 之前不处理任何变更。
@@ -66,8 +77,11 @@ func New(ctx context.Context, config Config) (*App, error) {
 		db.Close()
 		return nil, err
 	}
-	a := &App{db: db, engine: engine}
+	if config.AuditRetention == 0 {
+		config.AuditRetention = defaultAuditRetention
+	}
 	resources := resource.New(db, config.Pool)
+	a := &App{db: db, engine: engine, resources: resources, retention: config.AuditRetention, logger: config.Logger}
 	a.changes = broker.New(db, config.Broker)
 	if a.projector, err = projection.New(db, resources, engine, config.Projection); err != nil {
 		a.Close()
@@ -85,9 +99,10 @@ func New(ctx context.Context, config Config) (*App, error) {
 	return a, nil
 }
 
-// Run 运行 broker 与收敛循环，直到 ctx 结束。
+// Run 运行 broker、收敛循环与审计记录的清理，直到 ctx 结束。
 func (a *App) Run(ctx context.Context) error {
 	var wg sync.WaitGroup
+	wg.Go(func() { a.pruneAudit(ctx) })
 	wg.Go(func() { _ = a.changes.Run(ctx) })
 	wg.Go(func() { _ = a.projector.Run(ctx) })
 	for _, loop := range a.loops {
@@ -95,6 +110,25 @@ func (a *App) Run(ctx context.Context) error {
 	}
 	wg.Wait()
 	return ctx.Err()
+}
+
+// pruneAudit 启动时与此后每小时删除过了保留期的审计记录；失败时记录日志，下次重试。
+func (a *App) pruneAudit(ctx context.Context) {
+	ticker := time.NewTicker(auditPruneInterval)
+	defer ticker.Stop()
+	for {
+		pruned, err := a.resources.PruneAudit(ctx, time.Now().Add(-a.retention))
+		if err != nil && ctx.Err() == nil {
+			a.logger.ErrorContext(ctx, "cannot prune audit records", "error", err)
+		} else if pruned > 0 {
+			a.logger.InfoContext(ctx, "pruned audit records", "count", pruned, "retention", a.retention)
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+		}
+	}
 }
 
 func (a *App) Close() {

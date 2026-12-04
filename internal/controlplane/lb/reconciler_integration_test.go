@@ -242,3 +242,38 @@ func TestWithoutDNSDeletionCompletesAtOnce(t *testing.T) {
 		return isNotFound(err)
 	})
 }
+
+// 收敛循环写的 status 与最终移除以控制面的身份审计；status 没变时不写入，也不留下记录。
+func TestControlPlaneWritesAreAudited(t *testing.T) {
+	c := run(t, testenv.PostgreSQLDatabase(t), startZone(t))
+	c.setUp(t)
+	eventually(t, "the hostname is published", func() bool {
+		got, err := c.get(t)
+		return err == nil && got.Status.Hostname.Value == hostname
+	})
+	c.delete(t)
+	eventually(t, "the loadbalancer is removed", func() bool {
+		_, err := c.get(t)
+		return isNotFound(err)
+	})
+
+	log, err := c.ListProjectAuditRecords(t.Context(), api.ListProjectAuditRecordsParams{Project: team})
+	if err != nil {
+		t.Fatal("read audit log:", err)
+	}
+	var got []string
+	for _, r := range log.Items {
+		got = append(got, r.Operation)
+		if r.Operation == "createLoadBalancer" || r.Operation == "deleteLoadBalancer" {
+			continue
+		}
+		if r.Subject != "system:control-plane" || r.Target != "loadbalancers/"+web || r.Status.Set || r.GrantedBy.Set ||
+			!r.Revision.Set || len(r.Changes) != 1 {
+			t.Errorf("%s record = %+v", r.Operation, r)
+		}
+	}
+	want := []string{"removeLoadBalancer", "deleteLoadBalancer", "updateLoadBalancerStatus", "createLoadBalancer"}
+	if !slices.Equal(got, want) {
+		t.Errorf("audit log = %v, want %v", got, want)
+	}
+}

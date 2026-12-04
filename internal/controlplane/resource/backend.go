@@ -108,7 +108,7 @@ func (s *Store) CreateBackend(ctx context.Context, project, name string, spec Ba
 		return Backend{}, err
 	}
 	var b Backend
-	_, err := s.db.Write(ctx, func(tx *store.Tx) error {
+	err := s.write(ctx, func(tx *store.Tx) error {
 		rows, err := tx.Query(ctx, `INSERT INTO backends (project, name, revision, spec) VALUES ($1, $2, $3, $4)
 			RETURNING `+backendColumns, project, name, tx.Revision(), spec)
 		if err != nil {
@@ -142,7 +142,7 @@ func (s *Store) ReplaceBackend(ctx context.Context, project, name string, spec B
 		return Backend{}, err
 	}
 	var b Backend
-	_, err := s.db.Write(ctx, func(tx *store.Tx) error {
+	err := s.write(ctx, func(tx *store.Tx) error {
 		current, err := lock(ctx, tx, scanBackend, backendName(project, name),
 			`SELECT `+backendColumns+` FROM backends WHERE project = $1 AND name = $2`, project, name)
 		if err != nil {
@@ -170,7 +170,7 @@ func (s *Store) ReplaceBackend(ctx context.Context, project, name string, spec B
 
 // DeleteBackend 立即删除：Backend 没有外部占用，引用它的端口随后拒绝连接。
 func (s *Store) DeleteBackend(ctx context.Context, project, name string, ifMatch *store.Revision) error {
-	_, err := s.db.Write(ctx, func(tx *store.Tx) error {
+	err := s.write(ctx, func(tx *store.Tx) error {
 		b, err := lock(ctx, tx, scanBackend, backendName(project, name),
 			`SELECT `+backendColumns+` FROM backends WHERE project = $1 AND name = $2`, project, name)
 		if err != nil {

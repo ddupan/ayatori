@@ -11,6 +11,9 @@ import (
 )
 
 var (
+	rn19AllowedHeaders = map[string]string{
+		"GET": "Authorization",
+	}
 	rn7AllowedHeaders = map[string]string{
 		"GET":  "Authorization",
 		"POST": "Authorization,Content-Type",
@@ -26,6 +29,9 @@ var (
 	rn2AllowedHeaders = map[string]string{
 		"DELETE": "Authorization,If-Match",
 		"GET":    "Authorization",
+	}
+	rn20AllowedHeaders = map[string]string{
+		"GET": "Authorization",
 	}
 	rn3AllowedHeaders = map[string]string{
 		"GET":  "Authorization",
@@ -45,7 +51,7 @@ var (
 		"GET":    "Authorization",
 		"PUT":    "Authorization,Content-Type,If-Match",
 	}
-	rn18AllowedHeaders = map[string]string{
+	rn21AllowedHeaders = map[string]string{
 		"GET": "Authorization,Last-Event-Id",
 	}
 	rn9AllowedHeaders = map[string]string{
@@ -109,70 +115,109 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 				break
 			}
 			switch elem[0] {
-			case 'l': // Prefix: "latform/rolebindings"
+			case 'l': // Prefix: "latform/"
 
-				if l := len("latform/rolebindings"); len(elem) >= l && elem[0:l] == "latform/rolebindings" {
+				if l := len("latform/"); len(elem) >= l && elem[0:l] == "latform/" {
 					elem = elem[l:]
 				} else {
 					break
 				}
 
 				if len(elem) == 0 {
-					switch r.Method {
-					case "GET":
-						s.handleListPlatformRoleBindingsRequest([0]string{}, elemIsEscaped, w, r)
-					case "POST":
-						s.handleCreatePlatformRoleBindingRequest([0]string{}, elemIsEscaped, w, r)
-					default:
-						s.notAllowed(w, r, notAllowedParams{
-							allowedMethods: "GET,POST",
-							allowedHeaders: rn7AllowedHeaders,
-							acceptPost:     "application/json",
-							acceptPatch:    "",
-						})
-					}
-
-					return
+					break
 				}
 				switch elem[0] {
-				case '/': // Prefix: "/"
+				case 'a': // Prefix: "auditlog"
 
-					if l := len("/"); len(elem) >= l && elem[0:l] == "/" {
+					if l := len("auditlog"); len(elem) >= l && elem[0:l] == "auditlog" {
 						elem = elem[l:]
 					} else {
 						break
 					}
 
-					// Param: "binding"
-					// Leaf parameter, slashes are prohibited
-					idx := strings.IndexByte(elem, '/')
-					if idx >= 0 {
-						break
-					}
-					args[0] = elem
-					elem = ""
-
 					if len(elem) == 0 {
 						// Leaf node.
 						switch r.Method {
-						case "DELETE":
-							s.handleDeletePlatformRoleBindingRequest([1]string{
-								args[0],
-							}, elemIsEscaped, w, r)
 						case "GET":
-							s.handleGetPlatformRoleBindingRequest([1]string{
-								args[0],
-							}, elemIsEscaped, w, r)
+							s.handleListPlatformAuditRecordsRequest([0]string{}, elemIsEscaped, w, r)
 						default:
 							s.notAllowed(w, r, notAllowedParams{
-								allowedMethods: "DELETE,GET",
-								allowedHeaders: rn15AllowedHeaders,
+								allowedMethods: "GET",
+								allowedHeaders: rn19AllowedHeaders,
 								acceptPost:     "",
 								acceptPatch:    "",
 							})
 						}
 
 						return
+					}
+
+				case 'r': // Prefix: "rolebindings"
+
+					if l := len("rolebindings"); len(elem) >= l && elem[0:l] == "rolebindings" {
+						elem = elem[l:]
+					} else {
+						break
+					}
+
+					if len(elem) == 0 {
+						switch r.Method {
+						case "GET":
+							s.handleListPlatformRoleBindingsRequest([0]string{}, elemIsEscaped, w, r)
+						case "POST":
+							s.handleCreatePlatformRoleBindingRequest([0]string{}, elemIsEscaped, w, r)
+						default:
+							s.notAllowed(w, r, notAllowedParams{
+								allowedMethods: "GET,POST",
+								allowedHeaders: rn7AllowedHeaders,
+								acceptPost:     "application/json",
+								acceptPatch:    "",
+							})
+						}
+
+						return
+					}
+					switch elem[0] {
+					case '/': // Prefix: "/"
+
+						if l := len("/"); len(elem) >= l && elem[0:l] == "/" {
+							elem = elem[l:]
+						} else {
+							break
+						}
+
+						// Param: "binding"
+						// Leaf parameter, slashes are prohibited
+						idx := strings.IndexByte(elem, '/')
+						if idx >= 0 {
+							break
+						}
+						args[0] = elem
+						elem = ""
+
+						if len(elem) == 0 {
+							// Leaf node.
+							switch r.Method {
+							case "DELETE":
+								s.handleDeletePlatformRoleBindingRequest([1]string{
+									args[0],
+								}, elemIsEscaped, w, r)
+							case "GET":
+								s.handleGetPlatformRoleBindingRequest([1]string{
+									args[0],
+								}, elemIsEscaped, w, r)
+							default:
+								s.notAllowed(w, r, notAllowedParams{
+									allowedMethods: "DELETE,GET",
+									allowedHeaders: rn15AllowedHeaders,
+									acceptPost:     "",
+									acceptPatch:    "",
+								})
+							}
+
+							return
+						}
+
 					}
 
 				}
@@ -254,6 +299,33 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 							break
 						}
 						switch elem[0] {
+						case 'a': // Prefix: "auditlog"
+
+							if l := len("auditlog"); len(elem) >= l && elem[0:l] == "auditlog" {
+								elem = elem[l:]
+							} else {
+								break
+							}
+
+							if len(elem) == 0 {
+								// Leaf node.
+								switch r.Method {
+								case "GET":
+									s.handleListProjectAuditRecordsRequest([1]string{
+										args[0],
+									}, elemIsEscaped, w, r)
+								default:
+									s.notAllowed(w, r, notAllowedParams{
+										allowedMethods: "GET",
+										allowedHeaders: rn20AllowedHeaders,
+										acceptPost:     "",
+										acceptPatch:    "",
+									})
+								}
+
+								return
+							}
+
 						case 'b': // Prefix: "backends"
 
 							if l := len("backends"); len(elem) >= l && elem[0:l] == "backends" {
@@ -428,7 +500,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 									default:
 										s.notAllowed(w, r, notAllowedParams{
 											allowedMethods: "GET",
-											allowedHeaders: rn18AllowedHeaders,
+											allowedHeaders: rn21AllowedHeaders,
 											acceptPost:     "",
 											acceptPatch:    "",
 										})
@@ -619,80 +691,119 @@ func (s *Server) FindPath(method string, u *url.URL) (r Route, _ bool) {
 				break
 			}
 			switch elem[0] {
-			case 'l': // Prefix: "latform/rolebindings"
+			case 'l': // Prefix: "latform/"
 
-				if l := len("latform/rolebindings"); len(elem) >= l && elem[0:l] == "latform/rolebindings" {
+				if l := len("latform/"); len(elem) >= l && elem[0:l] == "latform/" {
 					elem = elem[l:]
 				} else {
 					break
 				}
 
 				if len(elem) == 0 {
-					switch method {
-					case "GET":
-						r.name = ListPlatformRoleBindingsOperation
-						r.summary = ""
-						r.operationID = "listPlatformRoleBindings"
-						r.operationGroup = ""
-						r.pathPattern = "/v1/platform/rolebindings"
-						r.args = args
-						r.count = 0
-						return r, true
-					case "POST":
-						r.name = CreatePlatformRoleBindingOperation
-						r.summary = ""
-						r.operationID = "createPlatformRoleBinding"
-						r.operationGroup = ""
-						r.pathPattern = "/v1/platform/rolebindings"
-						r.args = args
-						r.count = 0
-						return r, true
-					default:
-						return
-					}
+					break
 				}
 				switch elem[0] {
-				case '/': // Prefix: "/"
+				case 'a': // Prefix: "auditlog"
 
-					if l := len("/"); len(elem) >= l && elem[0:l] == "/" {
+					if l := len("auditlog"); len(elem) >= l && elem[0:l] == "auditlog" {
 						elem = elem[l:]
 					} else {
 						break
 					}
 
-					// Param: "binding"
-					// Leaf parameter, slashes are prohibited
-					idx := strings.IndexByte(elem, '/')
-					if idx >= 0 {
-						break
-					}
-					args[0] = elem
-					elem = ""
-
 					if len(elem) == 0 {
 						// Leaf node.
 						switch method {
-						case "DELETE":
-							r.name = DeletePlatformRoleBindingOperation
-							r.summary = ""
-							r.operationID = "deletePlatformRoleBinding"
-							r.operationGroup = ""
-							r.pathPattern = "/v1/platform/rolebindings/{binding}"
-							r.args = args
-							r.count = 1
-							return r, true
 						case "GET":
-							r.name = GetPlatformRoleBindingOperation
+							r.name = ListPlatformAuditRecordsOperation
 							r.summary = ""
-							r.operationID = "getPlatformRoleBinding"
+							r.operationID = "listPlatformAuditRecords"
 							r.operationGroup = ""
-							r.pathPattern = "/v1/platform/rolebindings/{binding}"
+							r.pathPattern = "/v1/platform/auditlog"
 							r.args = args
-							r.count = 1
+							r.count = 0
 							return r, true
 						default:
 							return
 						}
+					}
+
+				case 'r': // Prefix: "rolebindings"
+
+					if l := len("rolebindings"); len(elem) >= l && elem[0:l] == "rolebindings" {
+						elem = elem[l:]
+					} else {
+						break
+					}
+
+					if len(elem) == 0 {
+						switch method {
+						case "GET":
+							r.name = ListPlatformRoleBindingsOperation
+							r.summary = ""
+							r.operationID = "listPlatformRoleBindings"
+							r.operationGroup = ""
+							r.pathPattern = "/v1/platform/rolebindings"
+							r.args = args
+							r.count = 0
+							return r, true
+						case "POST":
+							r.name = CreatePlatformRoleBindingOperation
+							r.summary = ""
+							r.operationID = "createPlatformRoleBinding"
+							r.operationGroup = ""
+							r.pathPattern = "/v1/platform/rolebindings"
+							r.args = args
+							r.count = 0
+							return r, true
+						default:
+							return
+						}
+					}
+					switch elem[0] {
+					case '/': // Prefix: "/"
+
+						if l := len("/"); len(elem) >= l && elem[0:l] == "/" {
+							elem = elem[l:]
+						} else {
+							break
+						}
+
+						// Param: "binding"
+						// Leaf parameter, slashes are prohibited
+						idx := strings.IndexByte(elem, '/')
+						if idx >= 0 {
+							break
+						}
+						args[0] = elem
+						elem = ""
+
+						if len(elem) == 0 {
+							// Leaf node.
+							switch method {
+							case "DELETE":
+								r.name = DeletePlatformRoleBindingOperation
+								r.summary = ""
+								r.operationID = "deletePlatformRoleBinding"
+								r.operationGroup = ""
+								r.pathPattern = "/v1/platform/rolebindings/{binding}"
+								r.args = args
+								r.count = 1
+								return r, true
+							case "GET":
+								r.name = GetPlatformRoleBindingOperation
+								r.summary = ""
+								r.operationID = "getPlatformRoleBinding"
+								r.operationGroup = ""
+								r.pathPattern = "/v1/platform/rolebindings/{binding}"
+								r.args = args
+								r.count = 1
+								return r, true
+							default:
+								return
+							}
+						}
+
 					}
 
 				}
@@ -784,6 +895,31 @@ func (s *Server) FindPath(method string, u *url.URL) (r Route, _ bool) {
 							break
 						}
 						switch elem[0] {
+						case 'a': // Prefix: "auditlog"
+
+							if l := len("auditlog"); len(elem) >= l && elem[0:l] == "auditlog" {
+								elem = elem[l:]
+							} else {
+								break
+							}
+
+							if len(elem) == 0 {
+								// Leaf node.
+								switch method {
+								case "GET":
+									r.name = ListProjectAuditRecordsOperation
+									r.summary = ""
+									r.operationID = "listProjectAuditRecords"
+									r.operationGroup = ""
+									r.pathPattern = "/v1/projects/{project}/auditlog"
+									r.args = args
+									r.count = 1
+									return r, true
+								default:
+									return
+								}
+							}
+
 						case 'b': // Prefix: "backends"
 
 							if l := len("backends"); len(elem) >= l && elem[0:l] == "backends" {

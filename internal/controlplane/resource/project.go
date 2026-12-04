@@ -24,7 +24,7 @@ func scanProject(row pgx.CollectableRow) (Project, error) {
 
 func (s *Store) CreateProject(ctx context.Context, name string) (Project, error) {
 	var p Project
-	_, err := s.db.Write(ctx, func(tx *store.Tx) error {
+	err := s.write(ctx, func(tx *store.Tx) error {
 		rows, err := tx.Query(ctx, `INSERT INTO projects (name, revision) VALUES ($1, $2)
 			RETURNING `+projectColumns, name, tx.Revision())
 		if err != nil {
@@ -51,7 +51,7 @@ func (s *Store) ListProjects(ctx context.Context) ([]Project, store.Revision, er
 }
 
 func (s *Store) DeleteProject(ctx context.Context, name string, ifMatch *store.Revision) error {
-	_, err := s.db.Write(ctx, func(tx *store.Tx) error {
+	err := s.write(ctx, func(tx *store.Tx) error {
 		p, err := lock(ctx, tx, scanProject, fmt.Sprintf("project %q", name),
 			`SELECT `+projectColumns+` FROM projects WHERE name = $1`, name)
 		if err != nil {

@@ -220,7 +220,26 @@ Subscribe(kind, fromRevision) → 有序事件流 | ErrRevisionTooOld（客户�
   - watch 对每个事件检查当前权限。对象移除时授予它的绑定一并删除，检查不再通过，所以删除事件还推送给在
     本条流中看到过该对象、或开始时可见的调用方。只凭对象级绑定可见的调用方若在断线期间对象被移除，续传
     收不到删除事件，要靠重新 list 发现；有项目级权限的调用方（Agent、cloud-provider）不受影响。
-- 审计：每次写入与其审计记录在同一事务中提交；授权拒绝同样记录 {主体, 权限, 对象, 结果}。
+- 审计：每次写入与其审计记录在同一事务中提交（`internal/controlplane/resource/audit.go`）：资源层的写操作要求
+  ctx 中带有审计上下文，没有则拒绝。授权拒绝（包括 list/watch 按对象的拒绝），以及通过授权但失败的写入，在单独的
+  事务中记录。成功的读取与未认证的请求不记录（维护者选择；GCP 的 Data Access 日志默认关闭，401 没有主体，
+  入表后任何人都能把表撑大）。
+  - 内容：主体与 token 中的组、operationId、target、结果、允许的依据（部署方声明的管理员或角色绑定）、检查的
+    权限、HTTP 状态码。写入还记录 revision 与写入的对象，删除时为最后状态：变更日志会压缩，被撤销的绑定仍能
+    查到角色与主体。控制面自己的写入（收敛循环写 status、最终移除）的主体是 `system:control-plane`；没有改变任何
+    对象的写入（status 未变）不记录，否则每次重试都留下一条。
+  - 每条记录属于请求对象所在的范围：项目本身在平台，项目中的对象在项目，与 list 不跨项目一致（维护者选择，
+    否决让平台日志包含全部记录）。读取：`GET /v1/platform/auditlog`（平台 admin）与
+    `GET /v1/projects/{p}/auditlog`（项目 admin，模型中的 `can_read_audit`），最新的在前，可按主体、对象与
+    时间过滤；按对象过滤也匹配写入的对象，所以能找到创建某个绑定的记录（绑定的 id 在创建时才产生）。授权先于
+    存在性检查，项目删除后平台 admin 仍能读取它的记录。
+  - 分页采用 AIP-158（`pageSize`、`pageToken`、`nextPageToken`），也是以后列表分页的约定。
+  - 保留期默认 400 天（同 GCP Admin Activity 审计日志），可在部署时配置；主进程启动时与每小时删除过期记录。
+  - 其他系统接入（方向，维护者确认，接口形态待讨论）：审计存储留在控制面，主体与读取权限都以 Ayatori 为准。
+    Ayatori 做授权决策的系统（如以后作为 zot 的 token 服务）在决策时审计，与本节相同；自带授权的系统（OpenBao）
+    与数据面日志在源头本地落盘，由转发器经摄取 API 写入，格式映射在控制面按来源实现。任何系统都不直接读写控制面
+    的数据库：iam-login 用自己库中的 outbox 调摄取 API。OpenBao 只用 file audit device：socket 设备的目的地不可用
+    时 OpenBao 挂起全部请求（https://openbao.org/docs/audit/），审计的故障会变成 secret 服务的故障。
 
 ## 验证：LB PoC
 

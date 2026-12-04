@@ -83,7 +83,7 @@ func (s *Store) CreateLoadBalancer(ctx context.Context, project, name string, sp
 		return LoadBalancer{}, err
 	}
 	var lb LoadBalancer
-	_, err := s.db.Write(ctx, func(tx *store.Tx) error {
+	err := s.write(ctx, func(tx *store.Tx) error {
 		addr := spec.Address
 		if !addr.IsValid() {
 			var err error
@@ -147,7 +147,7 @@ func (s *Store) ReplaceLoadBalancer(ctx context.Context, project, name string, s
 		return LoadBalancer{}, err
 	}
 	var lb LoadBalancer
-	_, err := s.db.Write(ctx, func(tx *store.Tx) error {
+	err := s.write(ctx, func(tx *store.Tx) error {
 		current, err := lock(ctx, tx, scanLoadBalancer, loadBalancerName(project, name), selectLoadBalancer, project, name)
 		if err != nil {
 			return err
@@ -182,7 +182,7 @@ func (s *Store) ReplaceLoadBalancer(ctx context.Context, project, name string, s
 // 已在删除流程中时不再写入。
 func (s *Store) DeleteLoadBalancer(ctx context.Context, project, name string, ifMatch *store.Revision) (LoadBalancer, error) {
 	var lb LoadBalancer
-	_, err := s.db.Write(ctx, func(tx *store.Tx) error {
+	err := s.write(ctx, func(tx *store.Tx) error {
 		current, err := lock(ctx, tx, scanLoadBalancer, loadBalancerName(project, name), selectLoadBalancer, project, name)
 		if err != nil {
 			return err
@@ -216,7 +216,7 @@ func (s *Store) LoadBalancerKeys(ctx context.Context) ([]string, store.Revision,
 // ErrPreconditionFailed，由调用方按新对象重算。status 不变时不写入。
 func (s *Store) UpdateLoadBalancerStatus(ctx context.Context, project, name string, revision store.Revision,
 	status LoadBalancerStatus) error {
-	_, err := s.db.Write(ctx, func(tx *store.Tx) error {
+	err := s.write(ctx, func(tx *store.Tx) error {
 		current, err := lock(ctx, tx, scanLoadBalancer, loadBalancerName(project, name), selectLoadBalancer, project, name)
 		if err != nil {
 			return err
@@ -244,7 +244,7 @@ func (s *Store) UpdateLoadBalancerStatus(ctx context.Context, project, name stri
 // RemoveLoadBalancer 在清理完成后删除对象，VIP 随之释放。只删除 uid 相同且在删除流程中的对象：
 // 同名重建的新对象不受影响。对象已不存在时什么也不做。
 func (s *Store) RemoveLoadBalancer(ctx context.Context, project, name string, uid uuid.UUID) error {
-	_, err := s.db.Write(ctx, func(tx *store.Tx) error {
+	err := s.write(ctx, func(tx *store.Tx) error {
 		current, err := lock(ctx, tx, scanLoadBalancer, loadBalancerName(project, name), selectLoadBalancer, project, name)
 		if errors.Is(err, ErrNotFound) {
 			return nil

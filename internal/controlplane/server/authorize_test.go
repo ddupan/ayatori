@@ -2,6 +2,7 @@ package server
 
 import (
 	"os"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -9,6 +10,7 @@ import (
 )
 
 // 契约中的每个操作都有授权规则，且没有多余的规则：缺少规则的操作在运行时被拒绝，这里在合并前发现。
+// 写操作的规则带有契约中的成功状态码。
 func TestEveryOperationHasAnAuthorizationRule(t *testing.T) {
 	raw, err := os.ReadFile("../../../api/controlplane/openapi.yaml")
 	if err != nil {
@@ -31,8 +33,23 @@ func TestEveryOperationHasAnAuthorizationRule(t *testing.T) {
 			}
 			operations++
 			name := strings.ToUpper(id[:1]) + id[1:]
-			if _, ok := rules[name]; !ok {
+			r, ok := rules[name]
+			if !ok {
 				t.Errorf("%s %s (%s) has no authorization rule", method, path, name)
+				continue
+			}
+			// 写操作提交时，审计记录的状态码来自规则，须与契约中的成功状态码一致；读操作没有。
+			want := 0
+			if method != "get" {
+				responses, _ := fields["responses"].(map[string]any)
+				for code := range responses {
+					if n, err := strconv.Atoi(code); err == nil && n < 300 {
+						want = n
+					}
+				}
+			}
+			if r.written != want {
+				t.Errorf("%s: written = %d, contract says %d", name, r.written, want)
 			}
 		}
 	}

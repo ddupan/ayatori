@@ -57,6 +57,14 @@ type Principal struct {
 	Groups  []string
 }
 
+// APISubject 是主体在 API 上的写法：user:<sub> 或 SPIFFE ID。
+func (p Principal) APISubject() string {
+	if w, ok := strings.CutPrefix(p.Subject, "workload:"); ok {
+		return "spiffe://" + w
+	}
+	return p.Subject
+}
+
 func User(sub string, groups ...string) Principal {
 	return Principal{Subject: "user:" + sub, Groups: groups}
 }

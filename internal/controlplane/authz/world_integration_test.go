@@ -48,6 +48,7 @@ const (
 	canGet        = "can_get"
 	canDelete     = "can_delete"
 	canManage     = "can_manage_role_bindings"
+	canReadAudit  = "can_read_audit"
 	service       = "service"
 )
 
@@ -211,10 +212,10 @@ func (w *world) lbRole(ids []string, project, name string) role {
 }
 
 // platformRelations 都只属于平台 admin。
-var platformRelations = []string{"can_list_projects", "can_create_project", canManage}
+var platformRelations = []string{"can_list_projects", "can_create_project", canManage, canReadAudit}
 
 var projectRelations = []string{canGet, canDelete, "can_list_loadbalancers", "can_create_loadbalancer",
-	"can_read_backends", "can_write_backends", canManage}
+	"can_read_backends", "can_write_backends", canManage, canReadAudit}
 
 var lbRelations = []string{canGet, "can_update", canDelete, "can_update_status"}
 
@@ -230,7 +231,7 @@ func (w *world) expectProject(p authz.Principal, relation, project string) bool 
 		return r >= view || isService
 	case "can_create_loadbalancer", "can_write_backends":
 		return r >= edit
-	case canManage:
+	case canManage, canReadAudit:
 		return r >= admin
 	}
 	panic(relation)
