@@ -13,6 +13,8 @@ import (
 
 	"github.com/hashicorp/go-hclog"
 	"github.com/hashicorp/go-plugin"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 
 	"go.ddupan.top/ayatori/internal/controlplane/dnsplugin/dnspb"
 )
@@ -106,7 +108,8 @@ func (c *Client) call(ctx context.Context, fn func(context.Context, dnspb.DNSCli
 		return fmt.Errorf("start powerdns reconciler: %w", err)
 	}
 	err = fn(ctx, current.dns)
-	if errors.Is(ctx.Err(), context.DeadlineExceeded) {
+	// 子进程按传给它的同一 deadline 计时，可能先于本地的 ctx 到期并以 DeadlineExceeded 结束调用。
+	if errors.Is(ctx.Err(), context.DeadlineExceeded) || status.Code(err) == codes.DeadlineExceeded {
 		c.config.Logger.Warn("powerdns reconciler did not answer in time; restarting it", "timeout", c.config.Timeout)
 		c.discard(current)
 	}
