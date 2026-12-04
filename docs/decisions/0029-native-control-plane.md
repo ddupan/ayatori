@@ -279,6 +279,9 @@ LB 主机（`/v1/platform/loadbalancerhosts`）属于平台。status 的内容�
   对象的变更，watch 因此在主机报告、Backend 变更时，以及每隔 `server.Options.StatusResync`（心跳超时没有变更）
   重新判定项目中的对象，推送 status 与这条流上送出的不同的；流不知道 list 给出过什么，第一次判定会推送一次。
   在流的位置之后改过的对象不在重新判定中推送：它自己的变更随后送达，先推送会让客户端在 ADDED 之前看到 MODIFIED。
+- VIP 释放：删除中的 LoadBalancer 在每台主机都报告不再有它的配置、DNS 记录也删除之后才移除，VIP 随之释放。删除
+  中的主机也参与：清空本机配置之前它仍可能宣告 VIP（CRD 实现中不参与）。失联的主机同样阻止释放，由平台 admin
+  强制移除主机解除。收敛循环不订阅主机的变更，删除中的对象按复查间隔重新判定。
 
 ## 验证：LB PoC
 

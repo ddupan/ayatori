@@ -1,5 +1,5 @@
-// Package lb 是主进程中 LoadBalancer 的收敛：发布与删除 Hostname 记录，删除时在清理完成后移除对象、
-// 释放 VIP。判断由 LoadBalancer 聚合（internal/loadbalancer/domain）做出，这里只读写事实。
+// Package lb 是主进程中 LoadBalancer 的收敛：发布与删除 Hostname 记录，删除时在各主机清空配置、DNS 记录
+// 删除后移除对象、释放 VIP。判断由 LoadBalancer 聚合（internal/loadbalancer/domain）做出，这里只读写事实。
 package lb
 
 import (
@@ -11,7 +11,6 @@ import (
 
 	"go.ddupan.top/ayatori/internal/controlplane/resource"
 	"go.ddupan.top/ayatori/internal/controlplane/store"
-	"go.ddupan.top/ayatori/internal/loadbalancer/domain/address"
 	"go.ddupan.top/ayatori/internal/loadbalancer/domain/loadbalancer"
 )
 
@@ -26,7 +25,7 @@ type Options struct {
 	// DNS 为空时不维护 Hostname。
 	DNS  DNS
 	Zone string
-	// Retry 是等待外部进度（DNS 写入、删除确认）时的复查间隔，默认 5s。
+	// Retry 是等待外部进度（DNS 写入、删除确认、主机清空配置）时的复查间隔，默认 5s。
 	Retry time.Duration
 	// Observe 是已收敛对象的复查间隔，用于发现 DNS 漂移，默认 30s。
 	Observe time.Duration
@@ -68,12 +67,13 @@ func (r *Reconciler) Reconcile(ctx context.Context, key string) (time.Duration, 
 	if err != nil {
 		return 0, err
 	}
-	lb := loadbalancer.Reconstitute(snapshot(object))
+	lb := object.Observed
 	deleting := object.Meta.DeletionRequestedAt != nil
 	r.record(ctx, lb, deleting)
 
 	if deleting {
-		// 先删除 DNS 记录，确认后再释放 VIP，避免名称指向可能分给他人的地址。
+		// 各主机清空配置（agent 随后撤回宣告）、DNS 记录删除都确认后才释放 VIP：地址分给他人时不再有主机宣告它，
+		// 也没有名称指向它。
 		if !lb.HostsReleased() || !lb.RecordReleased() {
 			return r.options.Retry, nil
 		}
@@ -116,14 +116,5 @@ func (r *Reconciler) record(ctx context.Context, lb *loadbalancer.LoadBalancer, 
 	case loadbalancer.RemoveRecord:
 		// 删除结果由下一轮回读确认后才放行 VIP 释放。
 		_ = r.options.DNS.Remove(ctx, name)
-	}
-}
-
-// snapshot 还不含端口：端口与 Backend 解析后的期望配置只供主机落地使用，随 LB 主机迁移时补上。
-func snapshot(object resource.LoadBalancer) loadbalancer.Snapshot {
-	return loadbalancer.Snapshot{
-		Owner:     address.Owner{Namespace: object.Meta.Project, Name: object.Meta.Name, UID: object.Meta.UID.String()},
-		Requested: object.Spec.Address,
-		Address:   object.Address,
 	}
 }

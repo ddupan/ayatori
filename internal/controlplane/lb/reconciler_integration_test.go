@@ -48,7 +48,9 @@ func unreachableZone() *powerdns.Zone {
 // controlPlane 是一次主进程的运行；stop 模拟进程退出，同一数据库可以再启动一次。
 type controlPlane struct {
 	*api.Client
-	stop func()
+	// agent 以 lbAgent 的身份调用 API。
+	agent *api.Client
+	stop  func()
 }
 
 func run(t *testing.T, dsn string, dns lb.DNS) *controlPlane {
@@ -57,10 +59,12 @@ func run(t *testing.T, dsn string, dns lb.DNS) *controlPlane {
 	if dns != nil {
 		options.DNS = dns
 	}
-	users := authntest.NewIssuer(t)
+	users, spire := authntest.NewIssuer(t), authntest.NewSPIRE(t, "lab.example.test")
+	spire.Serve(t)
 	a, err := app.New(t.Context(), app.Config{DSN: dsn, Pool: pool, LoadBalancer: options,
-		Authentication: authn.Config{Audience: audience, Users: users.Config()}, Admins: []string{"user:" + admin},
-		Logger: slog.New(slog.DiscardHandler)})
+		Authentication: authn.Config{Audience: audience, Users: users.Config(), Workloads: spire.Config()},
+		Admins:         []string{"user:" + admin},
+		Logger:         slog.New(slog.DiscardHandler)})
 	if err != nil {
 		t.Fatal("app:", err)
 	}
@@ -89,7 +93,12 @@ func run(t *testing.T, dsn string, dns lb.DNS) *controlPlane {
 	if err != nil {
 		t.Fatal("client:", err)
 	}
-	return &controlPlane{Client: client, stop: stop}
+	agentToken := authntest.Bearer(spire.Token(t, authntest.Claims{Subject: lbAgent, Audience: audience, Expiry: time.Now().Add(time.Hour)}))
+	agent, err := api.NewClient(srv.URL, agentToken, api.WithClient(srv.Client()))
+	if err != nil {
+		t.Fatal("agent client:", err)
+	}
+	return &controlPlane{Client: client, agent: agent, stop: stop}
 }
 
 func (c *controlPlane) setUp(t *testing.T) {
