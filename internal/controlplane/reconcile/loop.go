@@ -97,7 +97,7 @@ func (l *Loop) follow(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	sub, err := l.changes.Subscribe(ctx, l.kind, revision)
+	sub, err := l.changes.Subscribe(ctx, revision, l.kind)
 	if err != nil {
 		return err
 	}

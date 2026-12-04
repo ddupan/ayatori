@@ -299,7 +299,7 @@ func (h *handler) WatchLoadBalancers(ctx context.Context, params api.WatchLoadBa
 	if err != nil {
 		return nil, err
 	}
-	sub, err := h.changes.Subscribe(ctx, resource.KindLoadBalancer, from)
+	sub, err := h.changes.Subscribe(ctx, from, resource.KindLoadBalancer)
 	if err != nil {
 		return nil, err
 	}
