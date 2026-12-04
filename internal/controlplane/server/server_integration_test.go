@@ -68,11 +68,14 @@ func start(t *testing.T, options broker.Options) *testServer {
 	var wg sync.WaitGroup
 	wg.Go(func() { _ = changes.Run(ctx) })
 
-	users, workloads := authntest.NewIssuer(t), authntest.NewIssuer(t)
-	authenticator, err := authn.New(authn.Config{Audience: audience, Users: users.Config(), Workloads: workloads.Config()})
+	users, spire := authntest.NewIssuer(t), authntest.NewSPIRE(t, "lab.example.test")
+	spire.Serve(t)
+	authenticator, err := authn.New(authn.Config{Audience: audience, Users: users.Config(), Workloads: spire.Config(),
+		Logger: slog.New(slog.DiscardHandler)})
 	if err != nil {
 		t.Fatal("authn:", err)
 	}
+	wg.Go(func() { _ = authenticator.Run(ctx) })
 	authorizer := &settled{Engine: engine, projector: projector, resources: resources}
 	handler, err := server.New(resources, changes, server.Options{Authenticator: authenticator, Authorizer: authorizer,
 		Projection: projector, Admins: []string{"user:" + root, "group:" + adminGroup}, Logger: slog.New(slog.DiscardHandler)})
@@ -87,7 +90,7 @@ func start(t *testing.T, options broker.Options) *testServer {
 	})
 
 	c := &testServer{url: srv.URL, http: srv.Client(), resources: resources, changes: changes,
-		users: users, workloads: workloads, engine: authorizer, projection: projector}
+		users: users, workloads: spire, engine: authorizer, projection: projector}
 	c.Client = c.as(t, root).Client
 	return c
 }
@@ -184,7 +187,7 @@ type testServer struct {
 	resources  *resource.Store
 	changes    *broker.Broker
 	users      *authntest.Issuer
-	workloads  *authntest.Issuer
+	workloads  *authntest.SPIRE
 	engine     *settled
 	projection *runningProjection
 }

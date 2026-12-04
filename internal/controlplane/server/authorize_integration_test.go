@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"slices"
 	"testing"
+	"time"
 
 	api "go.ddupan.top/ayatori/api/controlplane"
 	"go.ddupan.top/ayatori/internal/controlplane/authn/authntest"
@@ -89,14 +90,23 @@ func TestRequestsWithoutAValidTokenAreUnauthenticated(t *testing.T) {
 	}
 	_, err = c.client(t, "not-a-jwt").ListProjects(t.Context())
 	wantStatus(t, err, http.StatusUnauthorized)
-	otherEnvironment := c.users.Token(t, authntest.Claims{Subject: root, Audience: "ayatori-prod"})
-	_, err = c.client(t, otherEnvironment).ListProjects(t.Context())
-	wantStatus(t, err, http.StatusUnauthorized)
 
-	// 无法验证（签发方不可达）不是调用方的错：503。
-	c.workloads.SetDown(true)
-	_, err = c.asWorkload(t, cloudProvider).ListProjects(t.Context())
+	// 无法验证（签发方不可达）不是调用方的错：503。签发方的 discovery 在第一次验证它的 token 时进行。
+	c.users.SetDown(true)
+	_, err = c.ListProjects(t.Context())
 	wantStatus(t, err, http.StatusServiceUnavailable)
+	c.users.SetDown(false)
+
+	otherEnvironment := c.users.Token(t, authntest.Claims{Subject: root, Audience: "ayatori-prod"})
+	deadline := time.Now().Add(15 * time.Second)
+	for {
+		_, err = c.client(t, otherEnvironment).ListProjects(t.Context())
+		if !isStatus(err, http.StatusServiceUnavailable) || time.Now().After(deadline) {
+			break
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+	wantStatus(t, err, http.StatusUnauthorized)
 }
 
 func TestPermissionIsCheckedBeforeExistence(t *testing.T) {

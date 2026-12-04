@@ -144,12 +144,17 @@ Subscribe(kind, fromRevision) → 有序事件流 | ErrRevisionTooOld（客户�
 ### 认证、授权与审计
 
 - 认证：人经 iam-login OIDC；workload、Agent、节点与自动化经 SPIFFE。Agent 身份由 SPIFFE 取代 CSR 客户端
-  证书，具体用 X.509-SVID mTLS 还是 JWT-SVID 随 Agent 迁移确定（见「待定」）。
+  证书，用 JWT-SVID（维护者选择）：与 workload 同一条 bearer 路径，能穿过终止 TLS 的网关；否决 X.509-SVID
+  mTLS：TLS 必须由控制面自己终止，服务端要维护 bearer 与 mTLS 两条认证路径。代价是 token 在有效期内可被重放
+  （限定了 audience）。
   - API 只接受 bearer token（`internal/controlplane/authn`）：人用 iam-login 签发的 ID token（主体是 `sub`，组来自
-    `groups` claim），workload 用 SPIRE 签发的 JWT-SVID（主体是 SPIFFE ID），audience 都是环境的 clientID，与
-    ADR-0027 的 CLI 凭据相同。按 token 的 `iss` 选择签发方，用 go-oidc 验证；discovery 在第一次遇到该签发方的
-    token 时进行，签发方不可达不阻塞启动（与 kube-apiserver 的结构化认证配置相同），此时请求得到 503 而不是
-    401：token 无法验证不是调用方的错。
+    `groups` claim），workload 与 Agent 用 SPIRE 签发的 JWT-SVID（主体是 SPIFFE ID），audience 都是环境的
+    clientID，与 ADR-0027 的 CLI 凭据相同。`iss` 是 iam-login 的按 ID token 用 go-oidc 验证，discovery 在第一次
+    遇到它的 token 时进行；`sub` 是 SPIFFE ID 的按 JWT-SVID 验证，密钥是本机 SPIRE agent 经 Workload API 公布的
+    JWT bundle（持续 watch，agent 断开时沿用最后的 bundle），只接受配置的信任域。控制面因此不经网络访问 SPIRE
+    的 OIDC discovery：ADR-0021 否决 JWT-SVID 的理由（SPIRE 在 Kubernetes 中，控制面将来可能运行在计算后端管理
+    的机器上，形成循环依赖）由此消除，剩下的依赖是本机的 SPIRE agent。签发方或 agent 不可达都不阻塞启动
+    （与 kube-apiserver 的结构化认证配置相同），此时请求得到 503 而不是 401：token 无法验证不是调用方的错。
 - 授权：嵌入 OpenFGA 作为求值引擎（`internal/controlplane/authz`，模型 `model.fga`）。依据：维护者讨论
   （"openfga 的模型可能是对的""与其搞 k8s 的 rbac model 不如同时也研究一下主流 cloud 的 model""如果我们接受
   最终一致性呢？"），以及对 AWS、GCP、Azure、OpenStack、Proxmox VE 授权模型的调研。
@@ -308,8 +313,6 @@ Terraform provider 声明一个 LB。
 
 ## 待定
 
-- Agent 的 SPIFFE 认证方式（X.509-SVID mTLS 或 JWT-SVID）。ADR-0021 不让控制面组件依赖 SPIRE 的 OIDC
-  discovery 的理由（SPIRE 将来可能运行在计算后端管理的机器上）对 Agent 仍然成立，随 Agent 迁移定案。
 - registry 授权是投射到 zot `accessControl`，还是由 Ayatori 经 token 协议在请求时判定（取决于 zot 在
   `bearer.cert` 下是否只依据 token 的 access claims 授权）。
 - 控制面 PostgreSQL 的部署形态与 HA。

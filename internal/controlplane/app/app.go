@@ -52,8 +52,10 @@ type App struct {
 	loops     []*reconcile.Loop
 	projector *projection.Projector
 	resources *resource.Store
-	retention time.Duration
-	logger    *slog.Logger
+	// authenticator 在 Run 中从本机 SPIRE agent 取得验证 JWT-SVID 的 bundle。
+	authenticator *authn.Authenticator
+	retention     time.Duration
+	logger        *slog.Logger
 }
 
 // New 连接数据库并迁移 schema；Run 之前不处理任何变更。
@@ -64,6 +66,9 @@ func New(ctx context.Context, config Config) (*App, error) {
 	config.Broker.Logger = config.Logger
 	config.Reconcile.Logger = config.Logger
 	config.Projection.Logger = config.Logger
+	if config.Authentication.Logger == nil {
+		config.Authentication.Logger = config.Logger
+	}
 	authenticator, err := authn.New(config.Authentication)
 	if err != nil {
 		return nil, err
@@ -81,7 +86,8 @@ func New(ctx context.Context, config Config) (*App, error) {
 		config.AuditRetention = defaultAuditRetention
 	}
 	resources := resource.New(db, config.Pool)
-	a := &App{db: db, engine: engine, resources: resources, retention: config.AuditRetention, logger: config.Logger}
+	a := &App{db: db, engine: engine, resources: resources, authenticator: authenticator, retention: config.AuditRetention,
+		logger: config.Logger}
 	a.changes = broker.New(db, config.Broker)
 	if a.projector, err = projection.New(db, resources, engine, config.Projection); err != nil {
 		a.Close()
@@ -99,10 +105,11 @@ func New(ctx context.Context, config Config) (*App, error) {
 	return a, nil
 }
 
-// Run 运行 broker、收敛循环与审计记录的清理，直到 ctx 结束。
+// Run 运行 broker、收敛循环、workload 的 bundle 获取与审计记录的清理，直到 ctx 结束。
 func (a *App) Run(ctx context.Context) error {
 	var wg sync.WaitGroup
 	wg.Go(func() { a.pruneAudit(ctx) })
+	wg.Go(func() { _ = a.authenticator.Run(ctx) })
 	wg.Go(func() { _ = a.changes.Run(ctx) })
 	wg.Go(func() { _ = a.projector.Run(ctx) })
 	for _, loop := range a.loops {
