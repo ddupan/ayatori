@@ -2,6 +2,7 @@ package database
 
 import (
 	"errors"
+	"strings"
 
 	"go.ddupan.top/ayatori/internal/database/domain/credential"
 )
@@ -13,6 +14,18 @@ var (
 	ErrConflict    = errors.New("external object conflicts; manual resolution required")
 	ErrUncertain   = errors.New("external operation outcome is uncertain; manual resolution required")
 )
+
+// ExtensionsRefused 表示实例以权限不足拒绝库 owner 安装这些扩展：扩展不是 trusted，且实例
+// 未另行放行。仍属 ErrUnavailable，实例放行后下一轮重试即可成功。
+type ExtensionsRefused struct {
+	Names []string
+}
+
+func (e ExtensionsRefused) Error() string {
+	return "instance refused database owner to create extensions: " + strings.Join(e.Names, ", ")
+}
+
+func (ExtensionsRefused) Unwrap() error { return ErrUnavailable }
 
 // CredentialPhase 表达凭据准备进度，持久化在 status.credentialPhase，不依赖 Condition 的 Reason。
 type CredentialPhase string

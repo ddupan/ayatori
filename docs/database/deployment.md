@@ -111,7 +111,8 @@ Tenant 不能选择任意凭据路径。动态供应位置为 `<prefix>/<Databas
 第一版使用原生非 superuser 的 CREATEDB/CREATEROLE 方案，不引入 SECURITY DEFINER
 管理接口。对自行创建的 owner 显式建立 SET membership，再以 owner 管理 ACL 与扩展；
 已有对象仍须逐资源核实授权，不能凭基础属性接管。需要 superuser 的扩展不能扩大 controller
-权限。真实权限矩阵见 [Instance 原生管理观测](README.md#instance-原生管理观测)。
+权限；要让租户使用非 trusted 扩展，由实例管理方在实例上放行（如 pgextwlist 白名单，并限定
+只有库 owner 可用），controller 仍以 owner 身份安装。真实权限矩阵见 [Instance 原生管理观测](README.md#instance-原生管理观测)。
 
 ## OpenBao
 
