@@ -23,6 +23,7 @@ var regexMap = map[string]ogenregex.Regexp{
 	"^[a-z0-9]([-a-z0-9]*[a-z0-9])?$":        ogenregex.MustCompile("^[a-z0-9]([-a-z0-9]*[a-z0-9])?$"),
 	"^[a-z]+$":                               ogenregex.MustCompile("^[a-z]+$"),
 	"^[a-z]+/[a-z0-9]([-a-z0-9]*[a-z0-9])?$": ogenregex.MustCompile("^[a-z]+/[a-z0-9]([-a-z0-9]*[a-z0-9])?$"),
+	"^spiffe://[^\\s#?]+$":                   ogenregex.MustCompile("^spiffe://[^\\s#?]+$"),
 }
 var (
 	// Allocate option closure once.

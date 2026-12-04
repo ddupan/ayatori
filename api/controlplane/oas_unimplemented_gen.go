@@ -30,6 +30,16 @@ func (UnimplementedHandler) CreateLoadBalancer(ctx context.Context, req *CreateL
 	return r, ht.ErrNotImplemented
 }
 
+// CreateLoadBalancerHost implements createLoadBalancerHost operation.
+//
+// 声明一台 LB 主机与它的 agent。agent 不能自行注册；一个 SPIFFE ID
+// 只能是一台主机的 agent（409）。要求平台 admin。.
+//
+// POST /v1/platform/loadbalancerhosts
+func (UnimplementedHandler) CreateLoadBalancerHost(ctx context.Context, req *CreateLoadBalancerHost) (r *LoadBalancerHost, _ error) {
+	return r, ht.ErrNotImplemented
+}
+
 // CreatePlatformRoleBinding implements createPlatformRoleBinding operation.
 //
 // 同一范围内相同的角色与主体只能绑定一次（409）。.
@@ -74,6 +84,16 @@ func (UnimplementedHandler) DeleteLoadBalancer(ctx context.Context, params Delet
 	return r, ht.ErrNotImplemented
 }
 
+// DeleteLoadBalancerHost implements deleteLoadBalancerHost operation.
+//
+// 主机进入删除流程（metadata.deletionRequestedAt）；agent 清空本机配置后报告
+// purged，主机随之移除，agent 的 权限一并收回。要求平台 admin。.
+//
+// DELETE /v1/platform/loadbalancerhosts/{name}
+func (UnimplementedHandler) DeleteLoadBalancerHost(ctx context.Context, params DeleteLoadBalancerHostParams) (r *LoadBalancerHost, _ error) {
+	return r, ht.ErrNotImplemented
+}
+
 // DeletePlatformRoleBinding implements deletePlatformRoleBinding operation.
 //
 // DELETE /v1/platform/rolebindings/{binding}
@@ -111,6 +131,15 @@ func (UnimplementedHandler) GetLoadBalancer(ctx context.Context, params GetLoadB
 	return r, ht.ErrNotImplemented
 }
 
+// GetLoadBalancerHost implements getLoadBalancerHost operation.
+//
+// 平台 admin 与该主机的 agent 可以读取。.
+//
+// GET /v1/platform/loadbalancerhosts/{name}
+func (UnimplementedHandler) GetLoadBalancerHost(ctx context.Context, params GetLoadBalancerHostParams) (r *LoadBalancerHost, _ error) {
+	return r, ht.ErrNotImplemented
+}
+
 // GetPlatformRoleBinding implements getPlatformRoleBinding operation.
 //
 // GET /v1/platform/rolebindings/{binding}
@@ -132,10 +161,29 @@ func (UnimplementedHandler) GetProjectRoleBinding(ctx context.Context, params Ge
 	return r, ht.ErrNotImplemented
 }
 
+// HeartbeatLoadBalancerHost implements heartbeatLoadBalancerHost operation.
+//
+// Agent 表明自己在线，只有该主机的 agent 可以调用。只更新
+// agent.lastSeen，不产生 revision、变更或审计记录。.
+//
+// POST /v1/platform/loadbalancerhosts/{name}:heartbeat
+func (UnimplementedHandler) HeartbeatLoadBalancerHost(ctx context.Context, params HeartbeatLoadBalancerHostParams) error {
+	return ht.ErrNotImplemented
+}
+
 // ListBackends implements listBackends operation.
 //
 // GET /v1/projects/{project}/backends
 func (UnimplementedHandler) ListBackends(ctx context.Context, params ListBackendsParams) (r *BackendList, _ error) {
+	return r, ht.ErrNotImplemented
+}
+
+// ListLoadBalancerHosts implements listLoadBalancerHosts operation.
+//
+// 全部 LB 主机。要求平台 admin。.
+//
+// GET /v1/platform/loadbalancerhosts
+func (UnimplementedHandler) ListLoadBalancerHosts(ctx context.Context) (r *LoadBalancerHostList, _ error) {
 	return r, ht.ErrNotImplemented
 }
 
@@ -200,6 +248,17 @@ func (UnimplementedHandler) ReplaceBackend(ctx context.Context, req *ReplaceBack
 //
 // PUT /v1/projects/{project}/loadbalancers/{name}
 func (UnimplementedHandler) ReplaceLoadBalancer(ctx context.Context, req *ReplaceLoadBalancer, params ReplaceLoadBalancerParams) (r *LoadBalancer, _ error) {
+	return r, ht.ErrNotImplemented
+}
+
+// ReplaceLoadBalancerHostStatus implements replaceLoadBalancerHostStatus operation.
+//
+// Agent 报告本机事实，只有该主机的 agent
+// 可以写。与当前相同的报告不产生新的 revision，也不留审计记录。删除中的
+// 主机报告 purged 时随之移除；未在删除中的主机不能报告 purged（422）。.
+//
+// PUT /v1/platform/loadbalancerhosts/{name}/status
+func (UnimplementedHandler) ReplaceLoadBalancerHostStatus(ctx context.Context, req *LoadBalancerHostStatus, params ReplaceLoadBalancerHostStatusParams) (r *LoadBalancerHost, _ error) {
 	return r, ht.ErrNotImplemented
 }
 

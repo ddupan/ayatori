@@ -622,6 +622,32 @@ func (s *CreateLoadBalancer) SetSpec(val LoadBalancerSpec) {
 	s.Spec = val
 }
 
+// Ref: #/components/schemas/CreateLoadBalancerHost
+type CreateLoadBalancerHost struct {
+	Name Name                 `json:"name"`
+	Spec LoadBalancerHostSpec `json:"spec"`
+}
+
+// GetName returns the value of Name.
+func (s *CreateLoadBalancerHost) GetName() Name {
+	return s.Name
+}
+
+// GetSpec returns the value of Spec.
+func (s *CreateLoadBalancerHost) GetSpec() LoadBalancerHostSpec {
+	return s.Spec
+}
+
+// SetName sets the value of Name.
+func (s *CreateLoadBalancerHost) SetName(val Name) {
+	s.Name = val
+}
+
+// SetSpec sets the value of Spec.
+func (s *CreateLoadBalancerHost) SetSpec(val LoadBalancerHostSpec) {
+	s.Spec = val
+}
+
 // 授予平台级角色，目前只有 admin。.
 // Ref: #/components/schemas/CreatePlatformRoleBinding
 type CreatePlatformRoleBinding struct {
@@ -881,6 +907,345 @@ func (s *HealthCheckType) UnmarshalText(data []byte) error {
 	}
 }
 
+// HeartbeatLoadBalancerHostNoContent is response for HeartbeatLoadBalancerHost operation.
+type HeartbeatLoadBalancerHostNoContent struct{}
+
+// 读取时按心跳算出。.
+// Ref: #/components/schemas/HostAgent
+type HostAgent struct {
+	// 最近一次心跳。.
+	LastSeen OptDateTime `json:"lastSeen"`
+	// 最近 60 秒内有心跳。.
+	Connected bool `json:"connected"`
+}
+
+// GetLastSeen returns the value of LastSeen.
+func (s *HostAgent) GetLastSeen() OptDateTime {
+	return s.LastSeen
+}
+
+// GetConnected returns the value of Connected.
+func (s *HostAgent) GetConnected() bool {
+	return s.Connected
+}
+
+// SetLastSeen sets the value of LastSeen.
+func (s *HostAgent) SetLastSeen(val OptDateTime) {
+	s.LastSeen = val
+}
+
+// SetConnected sets the value of Connected.
+func (s *HostAgent) SetConnected(val bool) {
+	s.Connected = val
+}
+
+// Ref: #/components/schemas/HostLoadBalancer
+type HostLoadBalancer struct {
+	Project Name `json:"project"`
+	Name    Name `json:"name"`
+	// 区分同名重建的对象：本机配置按 uid 命名。.
+	UID uuid.UUID `json:"uid"`
+	// 本机配置与之完全一致的期望配置摘要；不一致时省略。.
+	Digest OptString `json:"digest"`
+	// 本机存在属于该 LoadBalancer 的任何配置。.
+	Present bool `json:"present"`
+	// 本机最近一次 reload 的结果。.
+	Reload HostLoadBalancerReload `json:"reload"`
+	// Reload 失败或无法观察本机代理时的说明。.
+	Message OptString `json:"message"`
+	// 运行中的代理里各 server 的健康检查结论（ADR-0023）。.
+	Servers []HostServer `json:"servers"`
+}
+
+// GetProject returns the value of Project.
+func (s *HostLoadBalancer) GetProject() Name {
+	return s.Project
+}
+
+// GetName returns the value of Name.
+func (s *HostLoadBalancer) GetName() Name {
+	return s.Name
+}
+
+// GetUID returns the value of UID.
+func (s *HostLoadBalancer) GetUID() uuid.UUID {
+	return s.UID
+}
+
+// GetDigest returns the value of Digest.
+func (s *HostLoadBalancer) GetDigest() OptString {
+	return s.Digest
+}
+
+// GetPresent returns the value of Present.
+func (s *HostLoadBalancer) GetPresent() bool {
+	return s.Present
+}
+
+// GetReload returns the value of Reload.
+func (s *HostLoadBalancer) GetReload() HostLoadBalancerReload {
+	return s.Reload
+}
+
+// GetMessage returns the value of Message.
+func (s *HostLoadBalancer) GetMessage() OptString {
+	return s.Message
+}
+
+// GetServers returns the value of Servers.
+func (s *HostLoadBalancer) GetServers() []HostServer {
+	return s.Servers
+}
+
+// SetProject sets the value of Project.
+func (s *HostLoadBalancer) SetProject(val Name) {
+	s.Project = val
+}
+
+// SetName sets the value of Name.
+func (s *HostLoadBalancer) SetName(val Name) {
+	s.Name = val
+}
+
+// SetUID sets the value of UID.
+func (s *HostLoadBalancer) SetUID(val uuid.UUID) {
+	s.UID = val
+}
+
+// SetDigest sets the value of Digest.
+func (s *HostLoadBalancer) SetDigest(val OptString) {
+	s.Digest = val
+}
+
+// SetPresent sets the value of Present.
+func (s *HostLoadBalancer) SetPresent(val bool) {
+	s.Present = val
+}
+
+// SetReload sets the value of Reload.
+func (s *HostLoadBalancer) SetReload(val HostLoadBalancerReload) {
+	s.Reload = val
+}
+
+// SetMessage sets the value of Message.
+func (s *HostLoadBalancer) SetMessage(val OptString) {
+	s.Message = val
+}
+
+// SetServers sets the value of Servers.
+func (s *HostLoadBalancer) SetServers(val []HostServer) {
+	s.Servers = val
+}
+
+// 本机最近一次 reload 的结果。.
+type HostLoadBalancerReload string
+
+const (
+	HostLoadBalancerReloadSucceeded HostLoadBalancerReload = "Succeeded"
+	HostLoadBalancerReloadPending   HostLoadBalancerReload = "Pending"
+	HostLoadBalancerReloadFailed    HostLoadBalancerReload = "Failed"
+)
+
+// AllValues returns all HostLoadBalancerReload values.
+func (HostLoadBalancerReload) AllValues() []HostLoadBalancerReload {
+	return []HostLoadBalancerReload{
+		HostLoadBalancerReloadSucceeded,
+		HostLoadBalancerReloadPending,
+		HostLoadBalancerReloadFailed,
+	}
+}
+
+// MarshalText implements encoding.TextMarshaler.
+func (s HostLoadBalancerReload) MarshalText() ([]byte, error) {
+	switch s {
+	case HostLoadBalancerReloadSucceeded:
+		return []byte(s), nil
+	case HostLoadBalancerReloadPending:
+		return []byte(s), nil
+	case HostLoadBalancerReloadFailed:
+		return []byte(s), nil
+	default:
+		return nil, errors.Errorf("invalid value: %q", s)
+	}
+}
+
+// UnmarshalText implements encoding.TextUnmarshaler.
+func (s *HostLoadBalancerReload) UnmarshalText(data []byte) error {
+	switch HostLoadBalancerReload(data) {
+	case HostLoadBalancerReloadSucceeded:
+		*s = HostLoadBalancerReloadSucceeded
+		return nil
+	case HostLoadBalancerReloadPending:
+		*s = HostLoadBalancerReloadPending
+		return nil
+	case HostLoadBalancerReloadFailed:
+		*s = HostLoadBalancerReloadFailed
+		return nil
+	default:
+		return errors.Errorf("invalid value: %q", data)
+	}
+}
+
+// Ref: #/components/schemas/HostServer
+type HostServer struct {
+	// LoadBalancer 的端口。.
+	Port         Port   `json:"port"`
+	Address      string `json:"address"`
+	EndpointPort Port   `json:"endpointPort"`
+	// HAProxy 的 server 状态，如 UP、DOWN、MAINT。.
+	State       string    `json:"state"`
+	CheckStatus OptString `json:"checkStatus"`
+	CheckCode   OptInt32  `json:"checkCode"`
+}
+
+// GetPort returns the value of Port.
+func (s *HostServer) GetPort() Port {
+	return s.Port
+}
+
+// GetAddress returns the value of Address.
+func (s *HostServer) GetAddress() string {
+	return s.Address
+}
+
+// GetEndpointPort returns the value of EndpointPort.
+func (s *HostServer) GetEndpointPort() Port {
+	return s.EndpointPort
+}
+
+// GetState returns the value of State.
+func (s *HostServer) GetState() string {
+	return s.State
+}
+
+// GetCheckStatus returns the value of CheckStatus.
+func (s *HostServer) GetCheckStatus() OptString {
+	return s.CheckStatus
+}
+
+// GetCheckCode returns the value of CheckCode.
+func (s *HostServer) GetCheckCode() OptInt32 {
+	return s.CheckCode
+}
+
+// SetPort sets the value of Port.
+func (s *HostServer) SetPort(val Port) {
+	s.Port = val
+}
+
+// SetAddress sets the value of Address.
+func (s *HostServer) SetAddress(val string) {
+	s.Address = val
+}
+
+// SetEndpointPort sets the value of EndpointPort.
+func (s *HostServer) SetEndpointPort(val Port) {
+	s.EndpointPort = val
+}
+
+// SetState sets the value of State.
+func (s *HostServer) SetState(val string) {
+	s.State = val
+}
+
+// SetCheckStatus sets the value of CheckStatus.
+func (s *HostServer) SetCheckStatus(val OptString) {
+	s.CheckStatus = val
+}
+
+// SetCheckCode sets the value of CheckCode.
+func (s *HostServer) SetCheckCode(val OptInt32) {
+	s.CheckCode = val
+}
+
+// Ref: #/components/schemas/HostVIP
+type HostVIP struct {
+	Address netip.Addr `json:"address"`
+	// 已向路由器宣告。.
+	Announced bool `json:"announced"`
+	// 未宣告的原因。.
+	Reason OptHostVIPReason `json:"reason"`
+}
+
+// GetAddress returns the value of Address.
+func (s *HostVIP) GetAddress() netip.Addr {
+	return s.Address
+}
+
+// GetAnnounced returns the value of Announced.
+func (s *HostVIP) GetAnnounced() bool {
+	return s.Announced
+}
+
+// GetReason returns the value of Reason.
+func (s *HostVIP) GetReason() OptHostVIPReason {
+	return s.Reason
+}
+
+// SetAddress sets the value of Address.
+func (s *HostVIP) SetAddress(val netip.Addr) {
+	s.Address = val
+}
+
+// SetAnnounced sets the value of Announced.
+func (s *HostVIP) SetAnnounced(val bool) {
+	s.Announced = val
+}
+
+// SetReason sets the value of Reason.
+func (s *HostVIP) SetReason(val OptHostVIPReason) {
+	s.Reason = val
+}
+
+// 未宣告的原因。.
+type HostVIPReason string
+
+const (
+	HostVIPReasonNotLocal        HostVIPReason = "not-local"
+	HostVIPReasonFrontendNotOpen HostVIPReason = "frontend-not-open"
+	HostVIPReasonNotAdvertised   HostVIPReason = "not-advertised"
+)
+
+// AllValues returns all HostVIPReason values.
+func (HostVIPReason) AllValues() []HostVIPReason {
+	return []HostVIPReason{
+		HostVIPReasonNotLocal,
+		HostVIPReasonFrontendNotOpen,
+		HostVIPReasonNotAdvertised,
+	}
+}
+
+// MarshalText implements encoding.TextMarshaler.
+func (s HostVIPReason) MarshalText() ([]byte, error) {
+	switch s {
+	case HostVIPReasonNotLocal:
+		return []byte(s), nil
+	case HostVIPReasonFrontendNotOpen:
+		return []byte(s), nil
+	case HostVIPReasonNotAdvertised:
+		return []byte(s), nil
+	default:
+		return nil, errors.Errorf("invalid value: %q", s)
+	}
+}
+
+// UnmarshalText implements encoding.TextUnmarshaler.
+func (s *HostVIPReason) UnmarshalText(data []byte) error {
+	switch HostVIPReason(data) {
+	case HostVIPReasonNotLocal:
+		*s = HostVIPReasonNotLocal
+		return nil
+	case HostVIPReasonFrontendNotOpen:
+		*s = HostVIPReasonFrontendNotOpen
+		return nil
+	case HostVIPReasonNotAdvertised:
+		*s = HostVIPReasonNotAdvertised
+		return nil
+	default:
+		return errors.Errorf("invalid value: %q", data)
+	}
+}
+
 // Ref: #/components/schemas/LoadBalancer
 type LoadBalancer struct {
 	Metadata Metadata           `json:"metadata"`
@@ -1013,6 +1378,162 @@ func (s *LoadBalancerEventEvent) UnmarshalText(data []byte) error {
 	default:
 		return errors.Errorf("invalid value: %q", data)
 	}
+}
+
+// 一台 LB 主机。每个 LoadBalancer 落地到全部主机（ADR-0022）。.
+// Ref: #/components/schemas/LoadBalancerHost
+type LoadBalancerHost struct {
+	Metadata Metadata               `json:"metadata"`
+	Spec     LoadBalancerHostSpec   `json:"spec"`
+	Status   LoadBalancerHostStatus `json:"status"`
+	Agent    HostAgent              `json:"agent"`
+}
+
+// GetMetadata returns the value of Metadata.
+func (s *LoadBalancerHost) GetMetadata() Metadata {
+	return s.Metadata
+}
+
+// GetSpec returns the value of Spec.
+func (s *LoadBalancerHost) GetSpec() LoadBalancerHostSpec {
+	return s.Spec
+}
+
+// GetStatus returns the value of Status.
+func (s *LoadBalancerHost) GetStatus() LoadBalancerHostStatus {
+	return s.Status
+}
+
+// GetAgent returns the value of Agent.
+func (s *LoadBalancerHost) GetAgent() HostAgent {
+	return s.Agent
+}
+
+// SetMetadata sets the value of Metadata.
+func (s *LoadBalancerHost) SetMetadata(val Metadata) {
+	s.Metadata = val
+}
+
+// SetSpec sets the value of Spec.
+func (s *LoadBalancerHost) SetSpec(val LoadBalancerHostSpec) {
+	s.Spec = val
+}
+
+// SetStatus sets the value of Status.
+func (s *LoadBalancerHost) SetStatus(val LoadBalancerHostStatus) {
+	s.Status = val
+}
+
+// SetAgent sets the value of Agent.
+func (s *LoadBalancerHost) SetAgent(val HostAgent) {
+	s.Agent = val
+}
+
+// Ref: #/components/schemas/LoadBalancerHostList
+type LoadBalancerHostList struct {
+	Items    []LoadBalancerHost `json:"items"`
+	Revision string             `json:"revision"`
+}
+
+// GetItems returns the value of Items.
+func (s *LoadBalancerHostList) GetItems() []LoadBalancerHost {
+	return s.Items
+}
+
+// GetRevision returns the value of Revision.
+func (s *LoadBalancerHostList) GetRevision() string {
+	return s.Revision
+}
+
+// SetItems sets the value of Items.
+func (s *LoadBalancerHostList) SetItems(val []LoadBalancerHost) {
+	s.Items = val
+}
+
+// SetRevision sets the value of Revision.
+func (s *LoadBalancerHostList) SetRevision(val string) {
+	s.Revision = val
+}
+
+// Ref: #/components/schemas/LoadBalancerHostSpec
+type LoadBalancerHostSpec struct {
+	// 该主机 agent 的 SPIFFE ID。不可修改。.
+	Agent string `json:"agent"`
+}
+
+// GetAgent returns the value of Agent.
+func (s *LoadBalancerHostSpec) GetAgent() string {
+	return s.Agent
+}
+
+// SetAgent sets the value of Agent.
+func (s *LoadBalancerHostSpec) SetAgent(val string) {
+	s.Agent = val
+}
+
+// Agent 报告的本机事实（ADR-0022），整体替换。.
+// Ref: #/components/schemas/LoadBalancerHostStatus
+type LoadBalancerHostStatus struct {
+	// HAProxy 在运行，且与路由器的 BGP 会话已建立。.
+	Ready bool `json:"ready"`
+	// Ready 为 false 的原因。.
+	Reason OptString `json:"reason"`
+	Vips   []HostVIP `json:"vips"`
+	// 每个 LoadBalancer
+	// 在本机的代理配置事实；对象移除且本机配置清空后不再报告。.
+	LoadBalancers []HostLoadBalancer `json:"loadBalancers"`
+	// 主机在删除中，且本机属于 LoadBalancer 的配置已全部清空。.
+	Purged OptBool `json:"purged"`
+}
+
+// GetReady returns the value of Ready.
+func (s *LoadBalancerHostStatus) GetReady() bool {
+	return s.Ready
+}
+
+// GetReason returns the value of Reason.
+func (s *LoadBalancerHostStatus) GetReason() OptString {
+	return s.Reason
+}
+
+// GetVips returns the value of Vips.
+func (s *LoadBalancerHostStatus) GetVips() []HostVIP {
+	return s.Vips
+}
+
+// GetLoadBalancers returns the value of LoadBalancers.
+func (s *LoadBalancerHostStatus) GetLoadBalancers() []HostLoadBalancer {
+	return s.LoadBalancers
+}
+
+// GetPurged returns the value of Purged.
+func (s *LoadBalancerHostStatus) GetPurged() OptBool {
+	return s.Purged
+}
+
+// SetReady sets the value of Ready.
+func (s *LoadBalancerHostStatus) SetReady(val bool) {
+	s.Ready = val
+}
+
+// SetReason sets the value of Reason.
+func (s *LoadBalancerHostStatus) SetReason(val OptString) {
+	s.Reason = val
+}
+
+// SetVips sets the value of Vips.
+func (s *LoadBalancerHostStatus) SetVips(val []HostVIP) {
+	s.Vips = val
+}
+
+// SetLoadBalancers sets the value of LoadBalancers.
+func (s *LoadBalancerHostStatus) SetLoadBalancers(val []HostLoadBalancer) {
+	s.LoadBalancers = val
+}
+
+// SetPurged sets the value of Purged.
+func (s *LoadBalancerHostStatus) SetPurged(val OptBool) {
+	s.Purged = val
 }
 
 // Ref: #/components/schemas/LoadBalancerList
@@ -1324,6 +1845,52 @@ func (o OptBackendSpecProxyProtocol) Or(d BackendSpecProxyProtocol) BackendSpecP
 	return d
 }
 
+// NewOptBool returns new OptBool with value set to v.
+func NewOptBool(v bool) OptBool {
+	return OptBool{
+		Value: v,
+		Set:   true,
+	}
+}
+
+// OptBool is optional bool.
+type OptBool struct {
+	Value bool
+	Set   bool
+}
+
+// IsSet returns true if OptBool was set.
+func (o OptBool) IsSet() bool { return o.Set }
+
+// Reset unsets value.
+func (o *OptBool) Reset() {
+	var v bool
+	o.Value = v
+	o.Set = false
+}
+
+// SetTo sets value to v.
+func (o *OptBool) SetTo(v bool) {
+	o.Set = true
+	o.Value = v
+}
+
+// Get returns value and boolean that denotes whether value was set.
+func (o OptBool) Get() (v bool, ok bool) {
+	if !o.Set {
+		return v, false
+	}
+	return o.Value, true
+}
+
+// Or returns value if set, or given parameter if does not.
+func (o OptBool) Or(d bool) bool {
+	if v, ok := o.Get(); ok {
+		return v
+	}
+	return d
+}
+
 // NewOptDateTime returns new OptDateTime with value set to v.
 func NewOptDateTime(v time.Time) OptDateTime {
 	return OptDateTime{
@@ -1502,6 +2069,52 @@ func (o OptHealthCheckType) Get() (v HealthCheckType, ok bool) {
 
 // Or returns value if set, or given parameter if does not.
 func (o OptHealthCheckType) Or(d HealthCheckType) HealthCheckType {
+	if v, ok := o.Get(); ok {
+		return v
+	}
+	return d
+}
+
+// NewOptHostVIPReason returns new OptHostVIPReason with value set to v.
+func NewOptHostVIPReason(v HostVIPReason) OptHostVIPReason {
+	return OptHostVIPReason{
+		Value: v,
+		Set:   true,
+	}
+}
+
+// OptHostVIPReason is optional HostVIPReason.
+type OptHostVIPReason struct {
+	Value HostVIPReason
+	Set   bool
+}
+
+// IsSet returns true if OptHostVIPReason was set.
+func (o OptHostVIPReason) IsSet() bool { return o.Set }
+
+// Reset unsets value.
+func (o *OptHostVIPReason) Reset() {
+	var v HostVIPReason
+	o.Value = v
+	o.Set = false
+}
+
+// SetTo sets value to v.
+func (o *OptHostVIPReason) SetTo(v HostVIPReason) {
+	o.Set = true
+	o.Value = v
+}
+
+// Get returns value and boolean that denotes whether value was set.
+func (o OptHostVIPReason) Get() (v HostVIPReason, ok bool) {
+	if !o.Set {
+		return v, false
+	}
+	return o.Value, true
+}
+
+// Or returns value if set, or given parameter if does not.
+func (o OptHostVIPReason) Or(d HostVIPReason) HostVIPReason {
 	if v, ok := o.Get(); ok {
 		return v
 	}

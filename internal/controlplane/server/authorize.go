@@ -42,11 +42,14 @@ type rule struct {
 
 const (
 	canGet                = "can_get"
+	canDelete             = "can_delete"
 	canListLoadBalancers  = "can_list_loadbalancers"
 	canReadBackends       = "can_read_backends"
 	canWriteBackends      = "can_write_backends"
 	canManageRoleBindings = "can_manage_role_bindings"
 	canReadAudit          = "can_read_audit"
+	canManageHosts        = "can_manage_loadbalancerhosts"
+	canReport             = "can_report"
 	// granted 是对象上只来自对象级绑定的可见性（model.fga）。
 	granted = "granted"
 )
@@ -56,7 +59,7 @@ var rules = map[api.OperationName]rule{
 	api.ListProjectsOperation:  {filtered: true},
 	api.CreateProjectOperation: {relation: "can_create_project", scope: platform, written: created},
 	api.GetProjectOperation:    {relation: canGet, scope: project},
-	api.DeleteProjectOperation: {relation: "can_delete", scope: project, written: deleted},
+	api.DeleteProjectOperation: {relation: canDelete, scope: project, written: deleted},
 
 	api.ListPlatformRoleBindingsOperation:  {relation: canManageRoleBindings, scope: platform},
 	api.CreatePlatformRoleBindingOperation: {relation: canManageRoleBindings, scope: platform, written: created},
@@ -81,7 +84,14 @@ var rules = map[api.OperationName]rule{
 	api.CreateLoadBalancerOperation:  {relation: "can_create_loadbalancer", scope: project, written: created},
 	api.GetLoadBalancerOperation:     {relation: canGet, scope: loadBalancer},
 	api.ReplaceLoadBalancerOperation: {relation: "can_update", scope: loadBalancer, written: replaced},
-	api.DeleteLoadBalancerOperation:  {relation: "can_delete", scope: loadBalancer, written: http.StatusAccepted},
+	api.DeleteLoadBalancerOperation:  {relation: canDelete, scope: loadBalancer, written: http.StatusAccepted},
+
+	api.ListLoadBalancerHostsOperation:         {relation: canManageHosts, scope: platform},
+	api.CreateLoadBalancerHostOperation:        {relation: canManageHosts, scope: platform, written: created},
+	api.GetLoadBalancerHostOperation:           {relation: canGet, scope: loadBalancerHost},
+	api.DeleteLoadBalancerHostOperation:        {relation: canDelete, scope: loadBalancerHost, written: http.StatusAccepted},
+	api.ReplaceLoadBalancerHostStatusOperation: {relation: canReport, scope: loadBalancerHost, written: replaced},
+	api.HeartbeatLoadBalancerHostOperation:     {relation: canReport, scope: loadBalancerHost, written: http.StatusNoContent},
 }
 
 const (
@@ -104,6 +114,11 @@ func loadBalancer(params middleware.Parameters) (resource.Scope, error) {
 	}
 	n, err := pathName(params, "name")
 	return resource.LoadBalancerScope(p, n), err
+}
+
+func loadBalancerHost(params middleware.Parameters) (resource.Scope, error) {
+	n, err := pathName(params, "name")
+	return resource.LoadBalancerHostScope(n), err
 }
 
 func pathName(params middleware.Parameters, name string) (string, error) {

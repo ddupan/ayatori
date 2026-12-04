@@ -249,35 +249,45 @@ func withTimeout[T any](ctx context.Context, timeout time.Duration, fn func(cont
 
 // effect 是一个变更对引擎中 tuples 的影响。
 func effect(e store.Event) (writes, deletes []authz.Tuple, err error) {
-	var t authz.Tuple
+	var tuples []authz.Tuple
 	switch e.Kind {
 	case resource.KindRoleBinding:
 		var b resource.RoleBinding
 		if err := json.Unmarshal(e.Object, &b); err != nil {
 			return nil, nil, fmt.Errorf("decode role binding %s: %w", e.Key, err)
 		}
-		if t, err = grant(b); err != nil {
+		t, err := grant(b)
+		if err != nil {
 			return nil, nil, err
 		}
+		tuples = []authz.Tuple{t}
 	case resource.KindProject:
 		_, name, _ := resource.SplitKey(e.Key)
-		t = structure(resource.ProjectScope(name))
+		tuples = []authz.Tuple{structure(resource.ProjectScope(name))}
 	case resource.KindLoadBalancer:
 		project, name, ok := resource.SplitKey(e.Key)
 		if !ok {
 			return nil, nil, fmt.Errorf("malformed load balancer key %q", e.Key)
 		}
-		t = structure(resource.LoadBalancerScope(project, name))
+		tuples = []authz.Tuple{structure(resource.LoadBalancerScope(project, name))}
+	case resource.KindLoadBalancerHost:
+		var h resource.LoadBalancerHost
+		if err := json.Unmarshal(e.Object, &h); err != nil {
+			return nil, nil, fmt.Errorf("decode load balancer host %s: %w", e.Key, err)
+		}
+		if tuples, err = hostTuples(h.Meta.Name, h.Spec.Agent); err != nil {
+			return nil, nil, err
+		}
 	default:
 		return nil, nil, nil
 	}
 	switch e.Type {
 	case store.Added:
-		return []authz.Tuple{t}, nil, nil
+		return tuples, nil, nil
 	case store.Deleted:
-		return nil, []authz.Tuple{t}, nil
+		return nil, tuples, nil
 	default:
-		// 修改不改变绑定（不可修改）与结构（对象不会换项目）。
+		// 修改不改变绑定（不可修改）、结构（对象不会换项目）与主机的 agent（不可修改）。
 		return nil, nil, nil
 	}
 }
@@ -294,7 +304,28 @@ func desired(facts resource.AuthorizationFacts) ([]authz.Tuple, error) {
 		}
 		out = append(out, t)
 	}
+	for host, agent := range facts.Agents {
+		t, err := agentTuple(host, agent)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, t)
+	}
 	return out, nil
+}
+
+// hostTuples 是 LB 主机在引擎中的 tuples：属于平台，agent 是声明的 SPIFFE ID。
+func hostTuples(host, agent string) ([]authz.Tuple, error) {
+	t, err := agentTuple(host, agent)
+	return []authz.Tuple{structure(resource.LoadBalancerHostScope(host)), t}, err
+}
+
+func agentTuple(host, agent string) (authz.Tuple, error) {
+	user, err := Subject(agent)
+	if err != nil {
+		return authz.Tuple{}, fmt.Errorf("load balancer host %s: %w", host, err)
+	}
+	return authz.Tuple{User: user, Relation: "agent", Object: resource.LoadBalancerHostScope(host).String()}, nil
 }
 
 // Structure 是从 s 到平台的结构 tuples。检查时作为 contextual tuples 传入：刚创建、尚未投射的对象与

@@ -38,6 +38,20 @@ func encodeCreateLoadBalancerRequest(
 	return nil
 }
 
+func encodeCreateLoadBalancerHostRequest(
+	req *CreateLoadBalancerHost,
+	r *http.Request,
+) error {
+	const contentType = "application/json"
+	e := new(jx.Encoder)
+	{
+		req.Encode(e)
+	}
+	encoded := e.Bytes()
+	ht.SetBody(r, bytes.NewReader(encoded), contentType)
+	return nil
+}
+
 func encodeCreatePlatformRoleBindingRequest(
 	req *CreatePlatformRoleBinding,
 	r *http.Request,
@@ -96,6 +110,20 @@ func encodeReplaceBackendRequest(
 
 func encodeReplaceLoadBalancerRequest(
 	req *ReplaceLoadBalancer,
+	r *http.Request,
+) error {
+	const contentType = "application/json"
+	e := new(jx.Encoder)
+	{
+		req.Encode(e)
+	}
+	encoded := e.Bytes()
+	ht.SetBody(r, bytes.NewReader(encoded), contentType)
+	return nil
+}
+
+func encodeReplaceLoadBalancerHostStatusRequest(
+	req *LoadBalancerHostStatus,
 	r *http.Request,
 ) error {
 	const contentType = "application/json"

@@ -247,6 +247,26 @@ Subscribe(kind, fromRevision) → 有序事件流 | ErrRevisionTooOld（客户�
     的数据库：iam-login 用自己库中的 outbox 调摄取 API。OpenBao 只用 file audit device：socket 设备的目的地不可用
     时 OpenBao 挂起全部请求（https://openbao.org/docs/audit/），审计的故障会变成 secret 服务的故障。
 
+### LB 主机与 Agent
+
+LB 主机（`/v1/platform/loadbalancerhosts`）属于平台。status 的内容与删除时由 agent 清空本机配置沿用 ADR-0022，
+以下几点不同：
+
+- 由平台 admin 声明，写明 agent 的 SPIFFE ID（维护者选择），agent 不能自行注册。spec 只有 agent，不可修改；
+  一个 SPIFFE ID 只属于一台主机。否决 ADR-0022 的 agent 自行注册：要授予每台主机创建主机对象的权限，再用准入
+  策略收窄到同名对象。
+- 权限来自声明，不是角色绑定：投射把 agent 写成主机上的 `agent` 关系（模型中的 `loadbalancerhost`）。agent
+  读取主机、写 status 与心跳；平台 admin 读取、列出与删除，但不能代替 agent 报告。移除主机即收回 agent 的
+  权限，所以退役不再要求先停 agent（ADR-0022 中删掉的对象会被仍在运行的 agent 重新注册）。
+- 在线状态：`POST …/{name}:heartbeat` 只更新最近心跳的时间，不产生 revision、变更与审计记录；`agent.connected`
+  在读取时按心跳超时（`resource.AgentStaleAfter`）算出（维护者选择）。否决 ADR-0022 照搬 node lifecycle
+  controller、在 Lease 过期时由控制器改写 status：status 因此只有 agent 一个写入方，失联也不必是一次写入。
+  与当前相同的 status 报告不写入。
+- 删除不用 finalizer：删除请求让主机进入删除流程，agent 清空本机配置后报告 `purged`，主机在这次写入的同一
+  事务中移除。主机不可达时，平台 admin 以 `?force=true` 立即移除（维护者选择；否决只在心跳超时后才允许强制：
+  重新部署时要等满超时）。审计中，强制移除是管理员写入的删除（变更类型 `DELETED`），普通删除只是开始删除
+  （`MODIFIED`）。
+
 ## 验证：LB PoC
 
 LoadBalancer 是第一个完整的资源，覆盖了事务（VIP 分配、删除顺序）、引用（`backendRef`）、按身份写入
