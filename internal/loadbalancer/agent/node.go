@@ -3,18 +3,14 @@ package agent
 import (
 	"context"
 	"fmt"
+	"log/slog"
 	"slices"
 	"sync"
-	"time"
 
 	"github.com/prometheus/client_golang/prometheus"
-	"k8s.io/apimachinery/pkg/runtime"
-	clientgoscheme "k8s.io/client-go/kubernetes/scheme"
 	"k8s.io/client-go/rest"
 	"k8s.io/client-go/tools/clientcmd"
-	"sigs.k8s.io/controller-runtime/pkg/client"
 
-	networkv1alpha1 "go.ddupan.top/ayatori/api/network/v1alpha1"
 	"go.ddupan.top/ayatori/internal/infra/clientcert"
 	"go.ddupan.top/ayatori/internal/infra/node"
 	"go.ddupan.top/ayatori/internal/loadbalancer/domain/loadbalancer"
@@ -31,15 +27,14 @@ const (
 	reasonNoBGPSession = "NoBGPSession"
 )
 
-// startCredentials 在 config.NodeName 设置时准备访问 API 的配置。用证书身份时，第一次调用
-// restConfig 才启动申请与续签：部署方 join（写入 bootstrap-kubeconfig）之前 LB 主机就要宣告，
-// 这期间 restConfig 返回错误，由调用方重试，宣告不受影响。返回的 stop 停止续签。
-func startCredentials(config Config, registry prometheus.Registerer) (restConfig func() (*rest.Config, error), stop func(), err error) {
-	if config.NodeName == "" {
-		return nil, func() {}, nil
-	}
+// newKubePlane 在 config.NodeName 设置时准备访问 API 的配置。用证书身份时，第一次调用 restConfig 才
+// 启动申请与续签：部署方 join（写入 bootstrap-kubeconfig）之前 LB 主机就要宣告，这期间 restConfig
+// 返回错误，由 Run 重试，宣告不受影响。返回的 stop 停止续签。
+func newKubePlane(config Config, registry prometheus.Registerer, logger *slog.Logger) (plane *kubePlane, stop func()) {
+	plane = &kubePlane{config: config, logger: logger}
 	if config.CredentialsDir == "" {
-		return func() (*rest.Config, error) { return clientcmd.BuildConfigFromFlags("", config.Kubeconfig) }, func() {}, nil
+		plane.restConfig = func() (*rest.Config, error) { return clientcmd.BuildConfigFromFlags("", config.Kubeconfig) }
+		return plane, func() {}
 	}
 	dir := config.CredentialsDir
 	// 控制面的证书到期指标覆盖不到主机上的证书；agent 停机超过剩余有效期就要重新首次签发（ADR-0022）。
@@ -55,10 +50,11 @@ func startCredentials(config Config, registry prometheus.Registerer) (restConfig
 	}))
 	var mu sync.Mutex
 	var stopRenewal func()
-	restConfig = func() (*rest.Config, error) {
+	plane.restConfig = func() (*rest.Config, error) {
 		mu.Lock()
 		defer mu.Unlock()
 		if stopRenewal == nil {
+			var err error
 			if stopRenewal, err = clientcert.Start(context.Background(), node.Identity(dir, config.NodeName, Role)); err != nil {
 				stopRenewal = nil
 				return nil, fmt.Errorf("等待部署方 join：%w", err)
@@ -73,46 +69,7 @@ func startCredentials(config Config, registry prometheus.Registerer) (restConfig
 			stopRenewal()
 		}
 	}
-	return restConfig, stop, nil
-}
-
-// register 等到能构造 API 配置（证书已签发）后注册 Node、续约 Lease，并注册与 Node 同名的
-// LoadBalancerHost、写它的 status，直到 ctx 结束。控制面不可用时宣告照常。
-func (a *Agent) register(ctx context.Context) {
-	var config *rest.Config
-	for {
-		var err error
-		if config, err = a.restConfig(); err == nil {
-			break
-		}
-		a.logger.Debug("API credentials not ready", "error", err)
-		select {
-		case <-ctx.Done():
-			return
-		case <-time.After(5 * time.Second):
-		}
-	}
-	scheme := runtime.NewScheme()
-	if err := clientgoscheme.AddToScheme(scheme); err != nil {
-		a.logger.Error("build scheme", "error", err)
-		return
-	}
-	if err := networkv1alpha1.AddToScheme(scheme); err != nil {
-		a.logger.Error("build scheme", "error", err)
-		return
-	}
-	kube, err := client.New(config, client.Options{Scheme: scheme})
-	if err != nil {
-		a.logger.Error("build API client", "error", err)
-		return
-	}
-	logf := func(msg string, err error) { a.logger.Debug(msg, "error", err) }
-	go a.reportHost(ctx, kube, logf)
-	if a.config.DataPlane != nil {
-		go a.converge(ctx, config, scheme)
-	}
-	r := &node.Registrar{Client: kube, Node: a.config.NodeName, Role: Role}
-	r.Run(ctx, func() node.Status { return nodeStatus(a.Status()) }, logf)
+	return plane, stop
 }
 
 // nodeStatus 把本机事实转为 loadbalancer 角色的就绪：HAProxy 应答且至少一个 BGP 会话已建立，
