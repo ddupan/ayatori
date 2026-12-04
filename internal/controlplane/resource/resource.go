@@ -1,4 +1,4 @@
-// Package resource 是控制面资源的记录系统（ADR-0029）：项目、Backend、LoadBalancer 与角色绑定的持久化与
+// Package resource 是控制面资源的记录系统（ADR-0029）：项目、Backend、LoadBalancer、LB 主机与角色绑定的持久化与
 // 不变量。每个写操作是一个事务，写入与它的变更记录一起提交；变更的 Object 是写入后的资源（删除时为
 // 删除前的最后状态），按 JSON 编码。
 package resource
@@ -21,9 +21,10 @@ import (
 
 // 变更记录中的 Kind。
 const (
-	KindProject      = "Project"
-	KindBackend      = "Backend"
-	KindLoadBalancer = "LoadBalancer"
+	KindProject          = "Project"
+	KindBackend          = "Backend"
+	KindLoadBalancer     = "LoadBalancer"
+	KindLoadBalancerHost = "LoadBalancerHost"
 )
 
 var (

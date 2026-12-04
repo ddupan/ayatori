@@ -86,6 +86,111 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/AuditRecordList"
+  /v1/platform/loadbalancerhosts:
+    get:
+      operationId: listLoadBalancerHosts
+      description: 全部 LB 主机。要求平台 admin。
+      responses:
+        default:
+          $ref: "#/components/responses/Problem"
+        "200":
+          description: LB 主机。
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LoadBalancerHostList"
+    post:
+      operationId: createLoadBalancerHost
+      description: |
+        声明一台 LB 主机与它的 agent。agent 不能自行注册；一个 SPIFFE ID 只能是一台主机的 agent（409）。要求平台 admin。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateLoadBalancerHost"
+      responses:
+        default:
+          $ref: "#/components/responses/Problem"
+        "201":
+          description: 已创建。
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LoadBalancerHost"
+  /v1/platform/loadbalancerhosts/{name}:
+    parameters:
+      - $ref: "#/components/parameters/Name"
+    get:
+      operationId: getLoadBalancerHost
+      description: 平台 admin 与该主机的 agent 可以读取。
+      responses:
+        default:
+          $ref: "#/components/responses/Problem"
+        "200":
+          description: LB 主机。
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LoadBalancerHost"
+    delete:
+      operationId: deleteLoadBalancerHost
+      description: |
+        主机进入删除流程（metadata.deletionRequestedAt）；agent 清空本机配置后报告 purged，主机随之移除，agent 的
+        权限一并收回。要求平台 admin。
+      parameters:
+        - name: force
+          in: query
+          required: false
+          description: |
+            立即移除，不等 agent 报告 purged，用于已不可达的主机。主机实际仍在运行时会带着旧配置继续宣告 VIP。
+          schema:
+            type: boolean
+            default: false
+      responses:
+        default:
+          $ref: "#/components/responses/Problem"
+        "202":
+          description: 删除已开始；force 时是移除前的最后状态。
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LoadBalancerHost"
+  /v1/platform/loadbalancerhosts/{name}/status:
+    parameters:
+      - $ref: "#/components/parameters/Name"
+    put:
+      operationId: replaceLoadBalancerHostStatus
+      description: |
+        agent 报告本机事实，只有该主机的 agent 可以写。与当前相同的报告不产生新的 revision，也不留审计记录。删除中的
+        主机报告 purged 时随之移除；未在删除中的主机不能报告 purged（422）。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/LoadBalancerHostStatus"
+      responses:
+        default:
+          $ref: "#/components/responses/Problem"
+        "200":
+          description: 已更新；移除时是移除前的最后状态。
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LoadBalancerHost"
+  /v1/platform/loadbalancerhosts/{name}:heartbeat:
+    parameters:
+      - $ref: "#/components/parameters/Name"
+    post:
+      operationId: heartbeatLoadBalancerHost
+      description: |
+        agent 表明自己在线，只有该主机的 agent 可以调用。只更新 agent.lastSeen，不产生 revision、变更或审计记录。
+      responses:
+        default:
+          $ref: "#/components/responses/Problem"
+        "204":
+          description: 已记录。
   /v1/projects:
     get:
       operationId: listProjects
@@ -941,3 +1046,151 @@ components:
           enum: [ADDED, MODIFIED, DELETED]
         data:
           $ref: "#/components/schemas/LoadBalancer"
+
+    LoadBalancerHostSpec:
+      type: object
+      required: [agent]
+      properties:
+        agent:
+          description: 该主机 agent 的 SPIFFE ID。不可修改。
+          type: string
+          maxLength: 2048
+          pattern: "^spiffe://[^\\s#?]+$"
+    LoadBalancerHostStatus:
+      description: agent 报告的本机事实（ADR-0022），整体替换。
+      type: object
+      required: [ready]
+      properties:
+        ready:
+          description: HAProxy 在运行，且与路由器的 BGP 会话已建立。
+          type: boolean
+        reason:
+          description: ready 为 false 的原因。
+          type: string
+          maxLength: 1024
+        vips:
+          type: array
+          items:
+            $ref: "#/components/schemas/HostVIP"
+        loadBalancers:
+          description: 每个 LoadBalancer 在本机的代理配置事实；对象移除且本机配置清空后不再报告。
+          type: array
+          items:
+            $ref: "#/components/schemas/HostLoadBalancer"
+        purged:
+          description: 主机在删除中，且本机属于 LoadBalancer 的配置已全部清空。
+          type: boolean
+    HostVIP:
+      type: object
+      required: [address, announced]
+      properties:
+        address:
+          type: string
+          format: ipv4
+        announced:
+          description: 已向路由器宣告。
+          type: boolean
+        reason:
+          description: 未宣告的原因。
+          type: string
+          enum: [not-local, frontend-not-open, not-advertised]
+    HostLoadBalancer:
+      type: object
+      required: [project, name, uid, present, reload]
+      properties:
+        project:
+          $ref: "#/components/schemas/Name"
+        name:
+          $ref: "#/components/schemas/Name"
+        uid:
+          description: 区分同名重建的对象：本机配置按 uid 命名。
+          type: string
+          format: uuid
+        digest:
+          description: 本机配置与之完全一致的期望配置摘要；不一致时省略。
+          type: string
+          maxLength: 128
+        present:
+          description: 本机存在属于该 LoadBalancer 的任何配置。
+          type: boolean
+        reload:
+          description: 本机最近一次 reload 的结果。
+          type: string
+          enum: [Succeeded, Pending, Failed]
+        message:
+          description: reload 失败或无法观察本机代理时的说明。
+          type: string
+          maxLength: 4096
+        servers:
+          description: 运行中的代理里各 server 的健康检查结论（ADR-0023）。
+          type: array
+          items:
+            $ref: "#/components/schemas/HostServer"
+    HostServer:
+      type: object
+      required: [port, address, endpointPort, state]
+      properties:
+        port:
+          description: LoadBalancer 的端口。
+          allOf:
+            - $ref: "#/components/schemas/Port"
+        address:
+          type: string
+          minLength: 1
+          maxLength: 253
+        endpointPort:
+          $ref: "#/components/schemas/Port"
+        state:
+          description: HAProxy 的 server 状态，如 UP、DOWN、MAINT。
+          type: string
+          maxLength: 32
+        checkStatus:
+          type: string
+          maxLength: 32
+        checkCode:
+          type: integer
+          format: int32
+    HostAgent:
+      description: 读取时按心跳算出。
+      type: object
+      required: [connected]
+      properties:
+        lastSeen:
+          description: 最近一次心跳。
+          type: string
+          format: date-time
+          x-ogen-time-format: "2006-01-02T15:04:05.999999999Z07:00"
+        connected:
+          description: 最近 60 秒内有心跳。
+          type: boolean
+    LoadBalancerHost:
+      description: 一台 LB 主机。每个 LoadBalancer 落地到全部主机（ADR-0022）。
+      type: object
+      required: [metadata, spec, status, agent]
+      properties:
+        metadata:
+          $ref: "#/components/schemas/Metadata"
+        spec:
+          $ref: "#/components/schemas/LoadBalancerHostSpec"
+        status:
+          $ref: "#/components/schemas/LoadBalancerHostStatus"
+        agent:
+          $ref: "#/components/schemas/HostAgent"
+    LoadBalancerHostList:
+      type: object
+      required: [items, revision]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/LoadBalancerHost"
+        revision:
+          type: string
+    CreateLoadBalancerHost:
+      type: object
+      required: [name, spec]
+      properties:
+        name:
+          $ref: "#/components/schemas/Name"
+        spec:
+          $ref: "#/components/schemas/LoadBalancerHostSpec"

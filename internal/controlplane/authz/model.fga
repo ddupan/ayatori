@@ -19,6 +19,7 @@ type platform
     define can_create_project: admin
     define can_manage_role_bindings: admin
     define can_read_audit: admin
+    define can_manage_loadbalancerhosts: admin
 
 type project
   relations
@@ -58,3 +59,13 @@ type loadbalancer
     define can_update: edit
     define can_delete: admin
     define can_update_status: service
+
+# LB 主机属于平台，由平台 admin 声明；agent 是声明时写明的 SPIFFE ID，不经角色绑定授予。
+type loadbalancerhost
+  relations
+    define platform: [platform]
+    define agent: [workload]
+    define can_get: agent or admin from platform
+    define can_delete: admin from platform
+    # 写入 status 与心跳：只有 agent 报告本机事实。
+    define can_report: agent

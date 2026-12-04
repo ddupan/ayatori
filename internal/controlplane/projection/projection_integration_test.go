@@ -41,7 +41,7 @@ const (
 var (
 	teamObject = resource.ProjectScope(team).String()
 	webObject  = resource.LoadBalancerScope(team, web).String()
-	teamTuple  = authz.Tuple{User: "platform:ayatori", Relation: "platform", Object: teamObject}
+	teamTuple  = authz.Tuple{User: platformObject, Relation: "platform", Object: teamObject}
 	webTuple   = authz.Tuple{User: teamObject, Relation: "project", Object: webObject}
 )
 
@@ -294,7 +294,7 @@ func TestBindingsAndStructureTakeEffect(t *testing.T) {
 		authz.Tuple{User: alice, Relation: grantView, Object: teamObject},
 		authz.Tuple{User: ops + "#member", Relation: grantEdit, Object: webObject},
 		authz.Tuple{User: workload.Subject, Relation: "service", Object: teamObject},
-		authz.Tuple{User: "group:platform-admins#member", Relation: grantAdmin, Object: "platform:ayatori"},
+		authz.Tuple{User: "group:platform-admins#member", Relation: grantAdmin, Object: platformObject},
 	)
 	for _, tc := range []struct {
 		who      string
@@ -306,7 +306,7 @@ func TestBindingsAndStructureTakeEffect(t *testing.T) {
 		{"project viewer cannot update it", authz.User("alice"), "can_update", false},
 		{"group member edits the load balancer", authz.User("bob", "ops"), "can_update", true},
 		{"service writes status", workload, "can_update_status", true},
-		{"platform admin deletes it", authz.User("root", "platform-admins"), "can_delete", true},
+		{"platform admin deletes it", authz.User("root", "platform-admins"), canDelete, true},
 		{"stranger reads nothing", authz.User("mallory"), canGet, false},
 	} {
 		if got := w.check(t, tc.p, tc.relation, webObject); got != tc.want {
@@ -440,4 +440,97 @@ func TestChangesCompactedWhileApplyingAreRepairedFromFacts(t *testing.T) {
 	if failures := p.metric(t, "ayatori_authz_projection_failures_total"); failures != 0 {
 		t.Fatalf("compaction was handled as a failure: %v", failures)
 	}
+}
+
+const (
+	lbAgent        = "spiffe://lab.example.test/node/lb-1/ayatori-lb-agent"
+	canDelete      = "can_delete"
+	platformObject = "platform:ayatori"
+)
+
+var hostObject = resource.LoadBalancerHostScope("lb-1").String()
+
+func (w *world) declareHost(t *testing.T) {
+	t.Helper()
+	if _, err := w.resources.CreateLoadBalancerHost(writing(t), "lb-1", resource.LoadBalancerHostSpec{Agent: lbAgent}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func hostTuples(t *testing.T) []authz.Tuple {
+	t.Helper()
+	agent, err := authz.Workload(lbAgent)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return []authz.Tuple{
+		{User: platformObject, Relation: "platform", Object: hostObject},
+		{User: agent.Subject, Relation: "agent", Object: hostObject},
+	}
+}
+
+// LB 主机的 agent 来自主机的声明，不是角色绑定：主机存在期间 agent 能读取与报告，主机移除后权限随之收回。
+func TestHostAgentFollowsTheHost(t *testing.T) {
+	w := newWorld(t)
+	p := w.start(t, projection.Options{})
+	w.declareHost(t)
+	admins := w.bind(t, resource.PlatformScope(), "admin", "group:platform-admins")
+	w.caughtUp(t, p)
+	w.wantTuples(t, append(hostTuples(t), authz.Tuple{User: "group:platform-admins#member", Relation: grantAdmin,
+		Object: platformObject})...)
+
+	agent, err := authz.Workload(lbAgent)
+	if err != nil {
+		t.Fatal(err)
+	}
+	other, err := authz.Workload(provider)
+	if err != nil {
+		t.Fatal(err)
+	}
+	admin := authz.User("root", "platform-admins")
+	for _, tc := range []struct {
+		who      string
+		p        authz.Principal
+		relation string
+		want     bool
+	}{
+		{"agent reads its host", agent, canGet, true},
+		{"agent reports", agent, "can_report", true},
+		{"agent cannot delete its host", agent, canDelete, false},
+		{"another workload reads nothing", other, canGet, false},
+		{"platform admin reads the host", admin, canGet, true},
+		{"platform admin deletes the host", admin, canDelete, true},
+		{"platform admin cannot report for the agent", admin, "can_report", false},
+	} {
+		if got := w.check(t, tc.p, tc.relation, hostObject); got != tc.want {
+			t.Errorf("%s: got %v, want %v", tc.who, got, tc.want)
+		}
+	}
+
+	if _, err := w.resources.DeleteLoadBalancerHost(writing(t), "lb-1", true); err != nil {
+		t.Fatal(err)
+	}
+	w.unbind(t, admins)
+	w.caughtUp(t, p)
+	w.wantTuples(t)
+}
+
+// 重启后从事实重建：停机期间声明的主机，以及引擎中丢失的 agent tuple。
+func TestHostAgentIsRebuiltFromFacts(t *testing.T) {
+	w := newWorld(t)
+	first := w.start(t, projection.Options{})
+	first.stop()
+	w.declareHost(t)
+	second := w.start(t, projection.Options{Repair: 200 * time.Millisecond})
+	w.caughtUp(t, second)
+	w.wantTuples(t, hostTuples(t)...)
+
+	if err := w.engine.Write(t.Context(), nil, hostTuples(t)[1:]); err != nil {
+		t.Fatal(err)
+	}
+	agent, err := authz.Workload(lbAgent)
+	if err != nil {
+		t.Fatal(err)
+	}
+	eventually(t, "the agent tuple to be repaired", func() bool { return w.check(t, agent, canGet, hostObject) })
 }

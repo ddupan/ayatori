@@ -19,6 +19,13 @@ type Handler interface {
 	//
 	// POST /v1/projects/{project}/loadbalancers
 	CreateLoadBalancer(ctx context.Context, req *CreateLoadBalancer, params CreateLoadBalancerParams) (*LoadBalancer, error)
+	// CreateLoadBalancerHost implements createLoadBalancerHost operation.
+	//
+	// 声明一台 LB 主机与它的 agent。agent 不能自行注册；一个 SPIFFE ID
+	// 只能是一台主机的 agent（409）。要求平台 admin。.
+	//
+	// POST /v1/platform/loadbalancerhosts
+	CreateLoadBalancerHost(ctx context.Context, req *CreateLoadBalancerHost) (*LoadBalancerHost, error)
 	// CreatePlatformRoleBinding implements createPlatformRoleBinding operation.
 	//
 	// 同一范围内相同的角色与主体只能绑定一次（409）。.
@@ -48,6 +55,13 @@ type Handler interface {
 	//
 	// DELETE /v1/projects/{project}/loadbalancers/{name}
 	DeleteLoadBalancer(ctx context.Context, params DeleteLoadBalancerParams) (*LoadBalancer, error)
+	// DeleteLoadBalancerHost implements deleteLoadBalancerHost operation.
+	//
+	// 主机进入删除流程（metadata.deletionRequestedAt）；agent 清空本机配置后报告
+	// purged，主机随之移除，agent 的 权限一并收回。要求平台 admin。.
+	//
+	// DELETE /v1/platform/loadbalancerhosts/{name}
+	DeleteLoadBalancerHost(ctx context.Context, params DeleteLoadBalancerHostParams) (*LoadBalancerHost, error)
 	// DeletePlatformRoleBinding implements deletePlatformRoleBinding operation.
 	//
 	// DELETE /v1/platform/rolebindings/{binding}
@@ -70,6 +84,12 @@ type Handler interface {
 	//
 	// GET /v1/projects/{project}/loadbalancers/{name}
 	GetLoadBalancer(ctx context.Context, params GetLoadBalancerParams) (*LoadBalancer, error)
+	// GetLoadBalancerHost implements getLoadBalancerHost operation.
+	//
+	// 平台 admin 与该主机的 agent 可以读取。.
+	//
+	// GET /v1/platform/loadbalancerhosts/{name}
+	GetLoadBalancerHost(ctx context.Context, params GetLoadBalancerHostParams) (*LoadBalancerHost, error)
 	// GetPlatformRoleBinding implements getPlatformRoleBinding operation.
 	//
 	// GET /v1/platform/rolebindings/{binding}
@@ -82,10 +102,23 @@ type Handler interface {
 	//
 	// GET /v1/projects/{project}/rolebindings/{binding}
 	GetProjectRoleBinding(ctx context.Context, params GetProjectRoleBindingParams) (*RoleBinding, error)
+	// HeartbeatLoadBalancerHost implements heartbeatLoadBalancerHost operation.
+	//
+	// Agent 表明自己在线，只有该主机的 agent 可以调用。只更新
+	// agent.lastSeen，不产生 revision、变更或审计记录。.
+	//
+	// POST /v1/platform/loadbalancerhosts/{name}:heartbeat
+	HeartbeatLoadBalancerHost(ctx context.Context, params HeartbeatLoadBalancerHostParams) error
 	// ListBackends implements listBackends operation.
 	//
 	// GET /v1/projects/{project}/backends
 	ListBackends(ctx context.Context, params ListBackendsParams) (*BackendList, error)
+	// ListLoadBalancerHosts implements listLoadBalancerHosts operation.
+	//
+	// 全部 LB 主机。要求平台 admin。.
+	//
+	// GET /v1/platform/loadbalancerhosts
+	ListLoadBalancerHosts(ctx context.Context) (*LoadBalancerHostList, error)
 	// ListLoadBalancers implements listLoadBalancers operation.
 	//
 	// GET /v1/projects/{project}/loadbalancers
@@ -126,6 +159,14 @@ type Handler interface {
 	//
 	// PUT /v1/projects/{project}/loadbalancers/{name}
 	ReplaceLoadBalancer(ctx context.Context, req *ReplaceLoadBalancer, params ReplaceLoadBalancerParams) (*LoadBalancer, error)
+	// ReplaceLoadBalancerHostStatus implements replaceLoadBalancerHostStatus operation.
+	//
+	// Agent 报告本机事实，只有该主机的 agent
+	// 可以写。与当前相同的报告不产生新的 revision，也不留审计记录。删除中的
+	// 主机报告 purged 时随之移除；未在删除中的主机不能报告 purged（422）。.
+	//
+	// PUT /v1/platform/loadbalancerhosts/{name}/status
+	ReplaceLoadBalancerHostStatus(ctx context.Context, req *LoadBalancerHostStatus, params ReplaceLoadBalancerHostStatusParams) (*LoadBalancerHost, error)
 	// WatchLoadBalancers implements watchLoadBalancers operation.
 	//
 	// 从 revision（通常取自 list）之后推送项目中 LoadBalancer

@@ -38,19 +38,27 @@ type collection struct {
 	exists    func(ctx context.Context, tx pgx.Tx, project, name string, writing bool) error
 }
 
-const loadBalancers = "loadbalancers"
+const (
+	loadBalancers     = "loadbalancers"
+	loadBalancerHosts = "loadbalancerhosts"
+)
 
 var collections = map[string]collection{
 	loadBalancers: {authzType: "loadbalancer", exists: loadBalancerExists},
 }
 
-// Scope 是角色绑定的范围：平台、项目或项目中的一个对象。
+// Scope 是授权的范围：平台、平台中的一个对象（LB 主机）、项目或项目中的一个对象。角色绑定只授予在平台、项目
+// 与项目中的对象上；LB 主机上的权限来自它声明的 agent。
 type Scope struct {
 	project string
 	target  string
 }
 
 func PlatformScope() Scope { return Scope{} }
+
+func LoadBalancerHostScope(name string) Scope { return Scope{target: loadBalancerHosts + "/" + name} }
+
+func (s Scope) platform() bool { return s.project == "" && s.target == "" }
 
 func ProjectScope(project string) Scope { return Scope{project: project} }
 
@@ -72,9 +80,9 @@ func LoadBalancerScope(project, name string) Scope {
 // Parent 是包含该范围的范围：对象属于项目，项目属于平台；平台没有。
 func (s Scope) Parent() (Scope, bool) {
 	switch {
-	case s.project == "":
+	case s.platform():
 		return Scope{}, false
-	case s.target == "":
+	case s.project == "", s.target == "":
 		return PlatformScope(), true
 	default:
 		return ProjectScope(s.project), true
@@ -90,8 +98,11 @@ func (s Scope) object() (collection, string, bool) {
 // String 与授权引擎中的对象 id 相同。
 func (s Scope) String() string {
 	switch {
-	case s.project == "":
+	case s.platform():
 		return "platform:ayatori"
+	case s.project == "":
+		_, name, _ := strings.Cut(s.target, "/")
+		return "loadbalancerhost:" + name
 	case s.target == "":
 		return "project:" + s.project
 	default:
@@ -102,8 +113,10 @@ func (s Scope) String() string {
 
 func (s Scope) grantable() []string {
 	switch {
-	case s.project == "":
+	case s.platform():
 		return platformRoles
+	case s.project == "":
+		return nil
 	case s.target == "":
 		return projectRoles
 	default:
@@ -114,8 +127,11 @@ func (s Scope) grantable() []string {
 // exists 确认范围对象存在；writing 时删除中的对象返回 ErrDeleting。
 func (s Scope) exists(ctx context.Context, tx pgx.Tx, writing bool) error {
 	switch {
-	case s.project == "":
+	case s.platform():
 		return nil
+	case s.project == "":
+		_, name, _ := strings.Cut(s.target, "/")
+		return hostExists(ctx, tx, name)
 	case s.target == "":
 		var found bool
 		err := tx.QueryRow(ctx, `SELECT true FROM projects WHERE name = $1`, s.project).Scan(&found)
@@ -322,10 +338,13 @@ func dropRoleBindings(ctx context.Context, tx *store.Tx, scope Scope) error {
 	return nil
 }
 
-// AuthorizationFacts 是一个快照中授权所依据的事实：对象的结构（项目与其中的对象）与角色绑定。
+// AuthorizationFacts 是一个快照中授权所依据的事实：对象的结构（项目与其中的对象、LB 主机）、角色绑定与各 LB
+// 主机的 agent。
 type AuthorizationFacts struct {
 	Objects      []Scope
 	RoleBindings []RoleBinding
+	// Agents 是 LB 主机名到 agent 的 SPIFFE ID。
+	Agents map[string]string
 }
 
 // AuthorizationFacts 在一致快照中读取全部事实，并给出快照的 revision。
@@ -354,7 +373,19 @@ func (s *Store) AuthorizationFacts(ctx context.Context) (AuthorizationFacts, sto
 		if err != nil {
 			return err
 		}
-		facts.RoleBindings, err = pgx.CollectRows(rows, scanRoleBinding)
+		if facts.RoleBindings, err = pgx.CollectRows(rows, scanRoleBinding); err != nil {
+			return err
+		}
+		if rows, err = tx.Query(ctx, `SELECT name, agent FROM load_balancer_hosts`); err != nil {
+			return err
+		}
+		var name, agent string
+		facts.Agents = map[string]string{}
+		_, err = pgx.ForEachRow(rows, []any{&name, &agent}, func() error {
+			facts.Objects = append(facts.Objects, LoadBalancerHostScope(name))
+			facts.Agents[name] = agent
+			return nil
+		})
 		revision = current
 		return err
 	})

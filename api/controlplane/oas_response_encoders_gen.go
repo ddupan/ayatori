@@ -99,6 +99,19 @@ func encodeCreateLoadBalancerResponse(response *LoadBalancer, w http.ResponseWri
 	return nil
 }
 
+func encodeCreateLoadBalancerHostResponse(response *LoadBalancerHost, w http.ResponseWriter, span trace.Span) error {
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.WriteHeader(201)
+
+	e := new(jx.Encoder)
+	response.Encode(e)
+	if _, err := e.WriteTo(w); err != nil {
+		return errors.Wrap(err, "write")
+	}
+
+	return nil
+}
+
 func encodeCreatePlatformRoleBindingResponse(response *RoleBinding, w http.ResponseWriter, span trace.Span) error {
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	w.WriteHeader(201)
@@ -157,6 +170,19 @@ func encodeDeleteLoadBalancerResponse(response *LoadBalancer, w http.ResponseWri
 	return nil
 }
 
+func encodeDeleteLoadBalancerHostResponse(response *LoadBalancerHost, w http.ResponseWriter, span trace.Span) error {
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.WriteHeader(202)
+
+	e := new(jx.Encoder)
+	response.Encode(e)
+	if _, err := e.WriteTo(w); err != nil {
+		return errors.Wrap(err, "write")
+	}
+
+	return nil
+}
+
 func encodeDeletePlatformRoleBindingResponse(response *DeletePlatformRoleBindingNoContent, w http.ResponseWriter, span trace.Span) error {
 	w.WriteHeader(204)
 
@@ -189,6 +215,19 @@ func encodeGetBackendResponse(response *Backend, w http.ResponseWriter, span tra
 }
 
 func encodeGetLoadBalancerResponse(response *LoadBalancer, w http.ResponseWriter, span trace.Span) error {
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.WriteHeader(200)
+
+	e := new(jx.Encoder)
+	response.Encode(e)
+	if _, err := e.WriteTo(w); err != nil {
+		return errors.Wrap(err, "write")
+	}
+
+	return nil
+}
+
+func encodeGetLoadBalancerHostResponse(response *LoadBalancerHost, w http.ResponseWriter, span trace.Span) error {
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	w.WriteHeader(200)
 
@@ -240,7 +279,26 @@ func encodeGetProjectRoleBindingResponse(response *RoleBinding, w http.ResponseW
 	return nil
 }
 
+func encodeHeartbeatLoadBalancerHostResponse(response *HeartbeatLoadBalancerHostNoContent, w http.ResponseWriter, span trace.Span) error {
+	w.WriteHeader(204)
+
+	return nil
+}
+
 func encodeListBackendsResponse(response *BackendList, w http.ResponseWriter, span trace.Span) error {
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.WriteHeader(200)
+
+	e := new(jx.Encoder)
+	response.Encode(e)
+	if _, err := e.WriteTo(w); err != nil {
+		return errors.Wrap(err, "write")
+	}
+
+	return nil
+}
+
+func encodeListLoadBalancerHostsResponse(response *LoadBalancerHostList, w http.ResponseWriter, span trace.Span) error {
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	w.WriteHeader(200)
 
@@ -345,6 +403,19 @@ func encodeReplaceBackendResponse(response *Backend, w http.ResponseWriter, span
 }
 
 func encodeReplaceLoadBalancerResponse(response *LoadBalancer, w http.ResponseWriter, span trace.Span) error {
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.WriteHeader(200)
+
+	e := new(jx.Encoder)
+	response.Encode(e)
+	if _, err := e.WriteTo(w); err != nil {
+		return errors.Wrap(err, "write")
+	}
+
+	return nil
+}
+
+func encodeReplaceLoadBalancerHostStatusResponse(response *LoadBalancerHost, w http.ResponseWriter, span trace.Span) error {
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	w.WriteHeader(200)
 

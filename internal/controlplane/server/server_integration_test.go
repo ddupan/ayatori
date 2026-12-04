@@ -89,7 +89,7 @@ func start(t *testing.T, options broker.Options) *testServer {
 		srv.Close()
 	})
 
-	c := &testServer{url: srv.URL, http: srv.Client(), resources: resources, changes: changes,
+	c := &testServer{url: srv.URL, http: srv.Client(), db: db, resources: resources, changes: changes,
 		users: users, workloads: spire, engine: authorizer, projection: projector}
 	c.Client = c.as(t, root).Client
 	return c
@@ -184,6 +184,7 @@ type testServer struct {
 	*api.Client
 	url        string
 	http       *http.Client
+	db         *store.DB
 	resources  *resource.Store
 	changes    *broker.Broker
 	users      *authntest.Issuer
