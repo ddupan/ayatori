@@ -325,7 +325,7 @@ func TestWatchChecksEveryEvent(t *testing.T) {
 			t.Fatal("replace:", err)
 		}
 	}
-	s := watch(t, viewer, api.WatchLoadBalancersParams{Project: team, Revision: api.NewOptString(listRevision(t, viewer, team))})
+	s := watch(t, viewer, api.WatchLoadBalancersParams{Project: team, Revision: api.NewOptString(listRevision(t, viewer))})
 	replace("api", 443, 80)
 	replace(web, 443, 80)
 	if e := next(t, s); e.Data.Metadata.Name != web {

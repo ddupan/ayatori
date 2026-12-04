@@ -273,6 +273,12 @@ LB 主机（`/v1/platform/loadbalancerhosts`）属于平台。status 的内容�
   来源（维护者选择；否决 agent 轮询自己的主机看删除：要等一个周期，且期望状态分在两处）。分配不另存一份：
   watch 跟随 LoadBalancer、Backend 与主机的变更，对每个变更读出受影响的分配的当前状态推送，事件因此是幂等的；
   同一 revision 的多个事件只有最后一个带 id，重连不会跳过其余的。主机移除或调用方不再有权限时流结束。
+- LoadBalancer 的 status：收敛循环只写确认过的 hostname；conditions（Programmed、ResolvedRefs、EndpointsReady、
+  Degraded，沿用 CRD 的语义）与各端口的成员数在读取时由聚合按主机报告与 Backend 判定，各主机上的明细只在主机的
+  status 中（维护者选择）。否决由收敛循环写入：同一事实存两处，每次健康翻转都是一次 revision 与审计记录。判定不是
+  对象的变更，watch 因此在主机报告、Backend 变更时，以及每隔 `server.Options.StatusResync`（心跳超时没有变更）
+  重新判定项目中的对象，推送 status 与这条流上送出的不同的；流不知道 list 给出过什么，第一次判定会推送一次。
+  在流的位置之后改过的对象不在重新判定中推送：它自己的变更随后送达，先推送会让客户端在 ADDED 之前看到 MODIFIED。
 
 ## 验证：LB PoC
 

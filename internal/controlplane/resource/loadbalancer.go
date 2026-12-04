@@ -12,6 +12,7 @@ import (
 
 	"go.ddupan.top/ayatori/internal/controlplane/store"
 	"go.ddupan.top/ayatori/internal/loadbalancer/domain/address"
+	"go.ddupan.top/ayatori/internal/loadbalancer/domain/loadbalancer"
 )
 
 // LoadBalancer 是项目中的 L4 TCP 入口。Address 是分配的 VIP，与对象在同一事务中写入，对象存续期间
@@ -21,6 +22,8 @@ type LoadBalancer struct {
 	Spec    LoadBalancerSpec   `json:"spec"`
 	Address netip.Addr         `json:"address"`
 	Status  LoadBalancerStatus `json:"status"`
+	// Observed 是对象在各主机上的落地，读取时按主机 agent 的报告判定；不是对象的状态，不进入变更记录。
+	Observed *loadbalancer.LoadBalancer `json:"-"`
 }
 
 // LoadBalancerStatus 是收敛循环观察到的事实，只由它写入。
@@ -99,7 +102,10 @@ func (s *Store) CreateLoadBalancer(ctx context.Context, project, name string, sp
 		if lb, err = pgx.CollectExactlyOneRow(rows, scanLoadBalancer); err != nil {
 			return err
 		}
-		return record(tx, KindLoadBalancer, store.Added, lb.Meta.key(), lb)
+		if err := record(tx, KindLoadBalancer, store.Added, lb.Meta.key(), lb); err != nil {
+			return err
+		}
+		return observe(ctx, tx, &lb)
 	})
 	switch constraint(err, uniqueViolation) {
 	case "load_balancers_pkey":
@@ -132,12 +138,40 @@ func (s *Store) nextAddress(ctx context.Context, tx *store.Tx) (netip.Addr, erro
 }
 
 func (s *Store) GetLoadBalancer(ctx context.Context, project, name string) (LoadBalancer, error) {
-	return get(ctx, s.db, scanLoadBalancer, loadBalancerName(project, name), selectLoadBalancer, project, name)
+	lbs, _, err := s.readLoadBalancers(ctx, `project = $1 AND name = $2`, project, name)
+	if err != nil {
+		return LoadBalancer{}, err
+	}
+	if len(lbs) == 0 {
+		return LoadBalancer{}, fmt.Errorf("%s: %w", loadBalancerName(project, name), ErrNotFound)
+	}
+	return lbs[0], nil
 }
 
 func (s *Store) ListLoadBalancers(ctx context.Context, project string) ([]LoadBalancer, store.Revision, error) {
-	return list(ctx, s.db, scanLoadBalancer,
-		`SELECT `+loadBalancerColumns+` FROM load_balancers WHERE project = $1 ORDER BY name`, project)
+	return s.readLoadBalancers(ctx, `project = $1`, project)
+}
+
+// readLoadBalancers 在一个快照中读出满足 where 的对象并判定落地，按名称排序，并给出该快照的 revision。
+func (s *Store) readLoadBalancers(ctx context.Context, where string, args ...any) ([]LoadBalancer, store.Revision, error) {
+	var lbs []LoadBalancer
+	var revision store.Revision
+	err := s.db.Read(ctx, func(tx pgx.Tx, current store.Revision) error {
+		revision = current
+		rows, err := tx.Query(ctx, `SELECT `+loadBalancerColumns+` FROM load_balancers WHERE `+where+` ORDER BY name`, args...)
+		if err != nil {
+			return err
+		}
+		if lbs, err = pgx.CollectRows(rows, scanLoadBalancer); err != nil {
+			return err
+		}
+		observing := make([]*LoadBalancer, len(lbs))
+		for i := range lbs {
+			observing[i] = &lbs[i]
+		}
+		return observe(ctx, tx, observing...)
+	})
+	return lbs, revision, err
 }
 
 // ReplaceLoadBalancer 整体替换 spec。address 不可变；删除中的对象不可修改；spec 不变时不写入。
@@ -163,7 +197,10 @@ func (s *Store) ReplaceLoadBalancer(ctx context.Context, project, name string, s
 		}
 		if same, err := sameJSON(current.Spec, spec); err != nil || same {
 			lb = current
-			return err
+			if err != nil {
+				return err
+			}
+			return observe(ctx, tx, &lb)
 		}
 		rows, err := tx.Query(ctx, `UPDATE load_balancers SET spec = $3, revision = $4, generation = generation + 1
 			WHERE project = $1 AND name = $2 RETURNING `+loadBalancerColumns, project, name, spec, tx.Revision())
@@ -173,7 +210,10 @@ func (s *Store) ReplaceLoadBalancer(ctx context.Context, project, name string, s
 		if lb, err = pgx.CollectExactlyOneRow(rows, scanLoadBalancer); err != nil {
 			return err
 		}
-		return record(tx, KindLoadBalancer, store.Modified, lb.Meta.key(), lb)
+		if err := record(tx, KindLoadBalancer, store.Modified, lb.Meta.key(), lb); err != nil {
+			return err
+		}
+		return observe(ctx, tx, &lb)
 	})
 	return lb, err
 }
@@ -192,7 +232,7 @@ func (s *Store) DeleteLoadBalancer(ctx context.Context, project, name string, if
 		}
 		if current.Meta.DeletionRequestedAt != nil {
 			lb = current
-			return nil
+			return observe(ctx, tx, &lb)
 		}
 		rows, err := tx.Query(ctx, `UPDATE load_balancers SET deletion_requested_at = now(), revision = $3
 			WHERE project = $1 AND name = $2 RETURNING `+loadBalancerColumns, project, name, tx.Revision())
@@ -202,7 +242,10 @@ func (s *Store) DeleteLoadBalancer(ctx context.Context, project, name string, if
 		if lb, err = pgx.CollectExactlyOneRow(rows, scanLoadBalancer); err != nil {
 			return err
 		}
-		return record(tx, KindLoadBalancer, store.Modified, lb.Meta.key(), lb)
+		if err := record(tx, KindLoadBalancer, store.Modified, lb.Meta.key(), lb); err != nil {
+			return err
+		}
+		return observe(ctx, tx, &lb)
 	})
 	return lb, err
 }

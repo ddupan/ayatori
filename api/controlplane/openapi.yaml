@@ -505,6 +505,7 @@ paths:
       operationId: watchLoadBalancers
       description: |
         从 revision（通常取自 list）之后推送项目中 LoadBalancer 的变更；单对象有序，与 list 衔接不漏。
+        status 中按主机报告算出的部分变化时也推送 MODIFIED，data 是当时的对象。
         断线重连时 Last-Event-ID 优先于 revision。起点已不在保留范围内时返回 410，客户端应重新 list。
       parameters:
         - name: revision
@@ -1048,8 +1049,11 @@ components:
         name:
           $ref: "#/components/schemas/Name"
     LoadBalancerStatus:
+      description: |
+        conditions 与 ports 在读取时按各 LB 主机 agent 的报告算出（ADR-0022），不是对象的状态：它们变化时对象的
+        revision 不变，watch 推送 MODIFIED。各主机上的明细在 LoadBalancerHost 的 status 中。
       type: object
-      required: [address]
+      required: [address, conditions, ports]
       properties:
         address:
           description: 分配的 VIP，在对象存续期间不变。
@@ -1058,6 +1062,50 @@ components:
         hostname:
           description: 已确认指向 VIP 的 DNS 名称 <name>.<project>.<zone>；未启用 DNS 或尚未发布时省略。
           type: string
+        conditions:
+          description: 每种 type 各一项。
+          type: array
+          items:
+            $ref: "#/components/schemas/LoadBalancerCondition"
+        ports:
+          description: 各端口的成员数，按 spec 中的端口顺序。
+          type: array
+          items:
+            $ref: "#/components/schemas/LoadBalancerPortStatus"
+    LoadBalancerCondition:
+      description: |
+        Programmed：至少一台主机的代理配置与期望一致，且其 agent 已宣告 VIP。
+        ResolvedRefs：各端口引用的 Backend 都存在；不存在的端口拒绝连接。
+        EndpointsReady：每个端口都至少有一个成员在某台主机上 UP。
+        Degraded：有主机未就绪（配置未生效、agent 未报告或未宣告 VIP），message 列出这些主机。
+      type: object
+      required: [type, status, reason]
+      properties:
+        type:
+          type: string
+          enum: [Programmed, ResolvedRefs, EndpointsReady, Degraded]
+        status:
+          type: boolean
+        reason:
+          type: string
+        message:
+          type: string
+    LoadBalancerPortStatus:
+      type: object
+      required: [port, endpoints, readyEndpoints]
+      properties:
+        name:
+          $ref: "#/components/schemas/Name"
+        port:
+          $ref: "#/components/schemas/Port"
+        endpoints:
+          description: 引用的 Backend 中的成员数。
+          type: integer
+          format: int32
+        readyEndpoints:
+          description: 至少在一台主机上 UP 的成员数。
+          type: integer
+          format: int32
     LoadBalancer:
       type: object
       required: [metadata, spec, status]
@@ -1093,9 +1141,11 @@ components:
         spec:
           $ref: "#/components/schemas/LoadBalancerSpec"
     LoadBalancerEvent:
-      description: 删除事件的 data 是删除前的最后状态。
+      description: |
+        删除事件的 data 是删除前的最后状态。一个变更改变了多个 LoadBalancer 的 status（如主机报告、Backend 修改）时，
+        只有最后一个事件带 id。
       type: object
-      required: [id, event, data]
+      required: [event, data]
       properties:
         id:
           type: string

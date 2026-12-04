@@ -59,10 +59,10 @@ func mustCreateBackend(t *testing.T, c *testServer, project, name string, spec a
 	}
 }
 
-func mustReplaceBackend(t *testing.T, c *testServer, project, name string, spec api.BackendSpec) {
+func mustReplaceBackend(t *testing.T, c *testServer, spec api.BackendSpec) {
 	t.Helper()
 	if _, err := c.ReplaceBackend(t.Context(), &api.ReplaceBackend{Spec: spec},
-		api.ReplaceBackendParams{Project: api.Name(project), Name: api.Name(name)}); err != nil {
+		api.ReplaceBackendParams{Project: team, Name: web}); err != nil {
 		t.Fatal("replace backend:", err)
 	}
 }
@@ -254,7 +254,7 @@ func TestDigestFollowsTheDesiredConfig(t *testing.T) {
 	}
 
 	// Backend 变化或缺失的 Backend 出现时，digest 随之变化。
-	mustReplaceBackend(t, c, team, web, backendSpec(endpointIP))
+	mustReplaceBackend(t, c, backendSpec(endpointIP))
 	mustCreateBackend(t, c, other, web, backendSpec(endpointIP))
 	after := byKey(mustAssignments(t, agent, lb1))
 	for _, key := range []string{team + "/" + web, other + "/" + web} {
@@ -331,7 +331,7 @@ func TestWatchFollowsLoadBalancersAndTheirBackends(t *testing.T) {
 	}
 
 	// 一次 Backend 变化改变两个分配：只有最后一个事件带 id，从它重连不会跳过另一个。
-	mustReplaceBackend(t, c, team, web, backendSpec(endpointIP, "10.0.0.2"))
+	mustReplaceBackend(t, c, backendSpec(endpointIP, "10.0.0.2"))
 	first := expectAssignment(t, s, api.AssignmentEventEventMODIFIED, apiLB)
 	last := expectAssignment(t, s, api.AssignmentEventEventMODIFIED, web)
 	if first.ID != "" || last.ID == "" || len(first.Data.Ports[0].Endpoints) != 2 || first.Data.Digest == added.Data.Digest {

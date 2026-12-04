@@ -1629,7 +1629,116 @@ func (s *LoadBalancer) SetStatus(val LoadBalancerStatus) {
 	s.Status = val
 }
 
-// 删除事件的 data 是删除前的最后状态。.
+// Programmed：至少一台主机的代理配置与期望一致，且其 agent 已宣告 VIP。
+// ResolvedRefs：各端口引用的 Backend 都存在；不存在的端口拒绝连接。
+// EndpointsReady：每个端口都至少有一个成员在某台主机上 UP。
+// Degraded：有主机未就绪（配置未生效、agent 未报告或未宣告 VIP），message
+// 列出这些主机。.
+// Ref: #/components/schemas/LoadBalancerCondition
+type LoadBalancerCondition struct {
+	Type    LoadBalancerConditionType `json:"type"`
+	Status  bool                      `json:"status"`
+	Reason  string                    `json:"reason"`
+	Message OptString                 `json:"message"`
+}
+
+// GetType returns the value of Type.
+func (s *LoadBalancerCondition) GetType() LoadBalancerConditionType {
+	return s.Type
+}
+
+// GetStatus returns the value of Status.
+func (s *LoadBalancerCondition) GetStatus() bool {
+	return s.Status
+}
+
+// GetReason returns the value of Reason.
+func (s *LoadBalancerCondition) GetReason() string {
+	return s.Reason
+}
+
+// GetMessage returns the value of Message.
+func (s *LoadBalancerCondition) GetMessage() OptString {
+	return s.Message
+}
+
+// SetType sets the value of Type.
+func (s *LoadBalancerCondition) SetType(val LoadBalancerConditionType) {
+	s.Type = val
+}
+
+// SetStatus sets the value of Status.
+func (s *LoadBalancerCondition) SetStatus(val bool) {
+	s.Status = val
+}
+
+// SetReason sets the value of Reason.
+func (s *LoadBalancerCondition) SetReason(val string) {
+	s.Reason = val
+}
+
+// SetMessage sets the value of Message.
+func (s *LoadBalancerCondition) SetMessage(val OptString) {
+	s.Message = val
+}
+
+type LoadBalancerConditionType string
+
+const (
+	LoadBalancerConditionTypeProgrammed     LoadBalancerConditionType = "Programmed"
+	LoadBalancerConditionTypeResolvedRefs   LoadBalancerConditionType = "ResolvedRefs"
+	LoadBalancerConditionTypeEndpointsReady LoadBalancerConditionType = "EndpointsReady"
+	LoadBalancerConditionTypeDegraded       LoadBalancerConditionType = "Degraded"
+)
+
+// AllValues returns all LoadBalancerConditionType values.
+func (LoadBalancerConditionType) AllValues() []LoadBalancerConditionType {
+	return []LoadBalancerConditionType{
+		LoadBalancerConditionTypeProgrammed,
+		LoadBalancerConditionTypeResolvedRefs,
+		LoadBalancerConditionTypeEndpointsReady,
+		LoadBalancerConditionTypeDegraded,
+	}
+}
+
+// MarshalText implements encoding.TextMarshaler.
+func (s LoadBalancerConditionType) MarshalText() ([]byte, error) {
+	switch s {
+	case LoadBalancerConditionTypeProgrammed:
+		return []byte(s), nil
+	case LoadBalancerConditionTypeResolvedRefs:
+		return []byte(s), nil
+	case LoadBalancerConditionTypeEndpointsReady:
+		return []byte(s), nil
+	case LoadBalancerConditionTypeDegraded:
+		return []byte(s), nil
+	default:
+		return nil, errors.Errorf("invalid value: %q", s)
+	}
+}
+
+// UnmarshalText implements encoding.TextUnmarshaler.
+func (s *LoadBalancerConditionType) UnmarshalText(data []byte) error {
+	switch LoadBalancerConditionType(data) {
+	case LoadBalancerConditionTypeProgrammed:
+		*s = LoadBalancerConditionTypeProgrammed
+		return nil
+	case LoadBalancerConditionTypeResolvedRefs:
+		*s = LoadBalancerConditionTypeResolvedRefs
+		return nil
+	case LoadBalancerConditionTypeEndpointsReady:
+		*s = LoadBalancerConditionTypeEndpointsReady
+		return nil
+	case LoadBalancerConditionTypeDegraded:
+		*s = LoadBalancerConditionTypeDegraded
+		return nil
+	default:
+		return errors.Errorf("invalid value: %q", data)
+	}
+}
+
+// 删除事件的 data 是删除前的最后状态。一个变更改变了多个 LoadBalancer 的
+// status（如主机报告、Backend 修改）时， 只有最后一个事件带 id。.
 // Ref: #/components/schemas/LoadBalancerEvent
 type LoadBalancerEvent struct {
 	ID    string                 `json:"id"`
@@ -1958,6 +2067,56 @@ func (s *LoadBalancerPort) SetIdleTimeout(val OptDuration) {
 	s.IdleTimeout = val
 }
 
+// Ref: #/components/schemas/LoadBalancerPortStatus
+type LoadBalancerPortStatus struct {
+	Name OptName `json:"name"`
+	Port Port    `json:"port"`
+	// 引用的 Backend 中的成员数。.
+	Endpoints int32 `json:"endpoints"`
+	// 至少在一台主机上 UP 的成员数。.
+	ReadyEndpoints int32 `json:"readyEndpoints"`
+}
+
+// GetName returns the value of Name.
+func (s *LoadBalancerPortStatus) GetName() OptName {
+	return s.Name
+}
+
+// GetPort returns the value of Port.
+func (s *LoadBalancerPortStatus) GetPort() Port {
+	return s.Port
+}
+
+// GetEndpoints returns the value of Endpoints.
+func (s *LoadBalancerPortStatus) GetEndpoints() int32 {
+	return s.Endpoints
+}
+
+// GetReadyEndpoints returns the value of ReadyEndpoints.
+func (s *LoadBalancerPortStatus) GetReadyEndpoints() int32 {
+	return s.ReadyEndpoints
+}
+
+// SetName sets the value of Name.
+func (s *LoadBalancerPortStatus) SetName(val OptName) {
+	s.Name = val
+}
+
+// SetPort sets the value of Port.
+func (s *LoadBalancerPortStatus) SetPort(val Port) {
+	s.Port = val
+}
+
+// SetEndpoints sets the value of Endpoints.
+func (s *LoadBalancerPortStatus) SetEndpoints(val int32) {
+	s.Endpoints = val
+}
+
+// SetReadyEndpoints sets the value of ReadyEndpoints.
+func (s *LoadBalancerPortStatus) SetReadyEndpoints(val int32) {
+	s.ReadyEndpoints = val
+}
+
 // Ref: #/components/schemas/LoadBalancerSpec
 type LoadBalancerSpec struct {
 	// 请求池内指定的 VIP；省略时自动分配。不可变。.
@@ -1985,12 +2144,19 @@ func (s *LoadBalancerSpec) SetPorts(val []LoadBalancerPort) {
 	s.Ports = val
 }
 
+// Conditions 与 ports 在读取时按各 LB 主机 agent
+// 的报告算出（ADR-0022），不是对象的状态：它们变化时对象的 revision
+// 不变，watch 推送 MODIFIED。各主机上的明细在 LoadBalancerHost 的 status 中。.
 // Ref: #/components/schemas/LoadBalancerStatus
 type LoadBalancerStatus struct {
 	// 分配的 VIP，在对象存续期间不变。.
 	Address netip.Addr `json:"address"`
 	// 已确认指向 VIP 的 DNS 名称 ..；未启用 DNS 或尚未发布时省略。.
 	Hostname OptString `json:"hostname"`
+	// 每种 type 各一项。.
+	Conditions []LoadBalancerCondition `json:"conditions"`
+	// 各端口的成员数，按 spec 中的端口顺序。.
+	Ports []LoadBalancerPortStatus `json:"ports"`
 }
 
 // GetAddress returns the value of Address.
@@ -2003,6 +2169,16 @@ func (s *LoadBalancerStatus) GetHostname() OptString {
 	return s.Hostname
 }
 
+// GetConditions returns the value of Conditions.
+func (s *LoadBalancerStatus) GetConditions() []LoadBalancerCondition {
+	return s.Conditions
+}
+
+// GetPorts returns the value of Ports.
+func (s *LoadBalancerStatus) GetPorts() []LoadBalancerPortStatus {
+	return s.Ports
+}
+
 // SetAddress sets the value of Address.
 func (s *LoadBalancerStatus) SetAddress(val netip.Addr) {
 	s.Address = val
@@ -2011,6 +2187,16 @@ func (s *LoadBalancerStatus) SetAddress(val netip.Addr) {
 // SetHostname sets the value of Hostname.
 func (s *LoadBalancerStatus) SetHostname(val OptString) {
 	s.Hostname = val
+}
+
+// SetConditions sets the value of Conditions.
+func (s *LoadBalancerStatus) SetConditions(val []LoadBalancerCondition) {
+	s.Conditions = val
+}
+
+// SetPorts sets the value of Ports.
+func (s *LoadBalancerStatus) SetPorts(val []LoadBalancerPortStatus) {
+	s.Ports = val
 }
 
 // Ref: #/components/schemas/Metadata
