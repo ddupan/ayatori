@@ -57,6 +57,16 @@ func TestEngineAgreesWithDesignedSemantics(t *testing.T) {
 		}
 	}
 	for _, p := range w.principals() {
+		for _, relation := range platformRelations {
+			allowed, err := engine.Check(ctx, p, relation, "platform:ayatori", nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			checked++
+			if want := w.platformAdmin(identities(p)); want != allowed {
+				report(p, relation, "platform:ayatori", want)
+			}
+		}
 		for _, relation := range projectRelations {
 			objects := make([]authz.Object, len(w.projects))
 			for i, project := range w.projects {

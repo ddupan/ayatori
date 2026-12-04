@@ -46,6 +46,8 @@ type size struct{ projects, lbsPerProject, users, groups, workloads int }
 const (
 	platformGroup = "platform-admins"
 	canGet        = "can_get"
+	canDelete     = "can_delete"
+	canManage     = "can_manage_role_bindings"
 	service       = "service"
 )
 
@@ -188,11 +190,18 @@ func strongest(ids []string, binds []binding) role {
 	return best
 }
 
-func (w *world) projectRole(ids []string, project string) role {
+func (w *world) platformAdmin(ids []string) bool {
 	for _, m := range w.platformAdmins {
 		if slices.Contains(ids, m) {
-			return admin
+			return true
 		}
+	}
+	return false
+}
+
+func (w *world) projectRole(ids []string, project string) role {
+	if w.platformAdmin(ids) {
+		return admin
 	}
 	return strongest(ids, w.projectBinds[project])
 }
@@ -201,20 +210,27 @@ func (w *world) lbRole(ids []string, project, name string) role {
 	return max(w.projectRole(ids, project), strongest(ids, w.lbBinds[project+"/"+name]))
 }
 
-var projectRelations = []string{canGet, "can_list_loadbalancers", "can_create_loadbalancer", "can_manage_role_bindings"}
+// platformRelations 都只属于平台 admin。
+var platformRelations = []string{"can_list_projects", "can_create_project", canManage}
 
-var lbRelations = []string{canGet, "can_update", "can_delete", "can_update_status"}
+var projectRelations = []string{canGet, canDelete, "can_list_loadbalancers", "can_create_loadbalancer",
+	"can_read_backends", "can_write_backends", canManage}
+
+var lbRelations = []string{canGet, "can_update", canDelete, "can_update_status"}
 
 func (w *world) expectProject(p authz.Principal, relation, project string) bool {
 	r := w.projectRole(identities(p), project)
+	isService := slices.Contains(w.services[project], p.Subject)
 	switch relation {
 	case canGet:
 		return r >= view
-	case "can_list_loadbalancers":
-		return r >= view || slices.Contains(w.services[project], p.Subject)
-	case "can_create_loadbalancer":
+	case canDelete:
+		return w.platformAdmin(identities(p))
+	case "can_list_loadbalancers", "can_read_backends":
+		return r >= view || isService
+	case "can_create_loadbalancer", "can_write_backends":
 		return r >= edit
-	case "can_manage_role_bindings":
+	case canManage:
 		return r >= admin
 	}
 	panic(relation)
@@ -228,7 +244,7 @@ func (w *world) expectLB(p authz.Principal, relation, project, name string) bool
 		return r >= view || isService
 	case "can_update":
 		return r >= edit
-	case "can_delete":
+	case canDelete:
 		return r >= admin
 	case "can_update_status":
 		return isService

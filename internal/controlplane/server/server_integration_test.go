@@ -5,17 +5,23 @@ package server_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	api "go.ddupan.top/ayatori/api/controlplane"
+	"go.ddupan.top/ayatori/internal/controlplane/authn"
+	"go.ddupan.top/ayatori/internal/controlplane/authn/authntest"
+	"go.ddupan.top/ayatori/internal/controlplane/authz"
 	"go.ddupan.top/ayatori/internal/controlplane/broker"
+	"go.ddupan.top/ayatori/internal/controlplane/projection"
 	"go.ddupan.top/ayatori/internal/controlplane/resource"
 	"go.ddupan.top/ayatori/internal/controlplane/server"
 	"go.ddupan.top/ayatori/internal/controlplane/store"
@@ -24,6 +30,7 @@ import (
 )
 
 const (
+	adminGroup = "ayatori-admins"
 	team       = "team"
 	web        = "web"
 	endpointIP = "10.0.0.1"
@@ -32,46 +39,141 @@ const (
 // pool 有 6 个可分配地址：10.62.0.1–10.62.0.6。
 var pool = address.Pool{Prefix: netip.MustParsePrefix("10.62.0.0/29")}
 
+const (
+	audience = "ayatori-test"
+	// root 是部署方声明的管理员（server.Options.Admins），不经授权引擎。
+	root = "root"
+)
+
 func start(t *testing.T, options broker.Options) *testServer {
 	t.Helper()
-	db, err := store.Open(t.Context(), testenv.PostgreSQLDatabase(t))
+	dsn := testenv.PostgreSQLDatabase(t)
+	db, err := store.Open(t.Context(), dsn)
 	if err != nil {
 		t.Fatal("open store:", err)
 	}
 	t.Cleanup(db.Close)
-
-	changes := broker.New(db, options)
-	ctx, cancel := context.WithCancel(context.Background())
-	done := make(chan struct{})
-	go func() {
-		defer close(done)
-		_ = changes.Run(ctx)
-	}()
+	engine, err := authz.Open(t.Context(), dsn)
+	if err != nil {
+		t.Fatal("open authorization engine:", err)
+	}
+	t.Cleanup(engine.Close)
 
 	resources := resource.New(db, pool)
-	handler, err := server.New(resources, changes, slog.New(slog.DiscardHandler))
+	changes := broker.New(db, options)
+	projector, err := projection.New(db, resources, engine, projection.Options{PollInterval: 20 * time.Millisecond,
+		Logger: slog.New(slog.DiscardHandler)})
+	if err != nil {
+		t.Fatal("projection:", err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	var wg sync.WaitGroup
+	wg.Go(func() { _ = changes.Run(ctx) })
+	wg.Go(func() { _ = projector.Run(ctx) })
+
+	users, workloads := authntest.NewIssuer(t), authntest.NewIssuer(t)
+	authenticator, err := authn.New(authn.Config{Audience: audience, Users: users.Config(), Workloads: workloads.Config()})
+	if err != nil {
+		t.Fatal("authn:", err)
+	}
+	authorizer := &settled{Engine: engine, projector: projector, resources: resources}
+	handler, err := server.New(resources, changes, server.Options{Authenticator: authenticator, Authorizer: authorizer,
+		Admins: []string{"user:" + root, "group:" + adminGroup}, Logger: slog.New(slog.DiscardHandler)})
 	if err != nil {
 		t.Fatal("server:", err)
 	}
 	srv := httptest.NewServer(handler)
 	t.Cleanup(func() {
 		cancel()
-		<-done
+		wg.Wait()
 		srv.Close()
 	})
 
-	client, err := api.NewClient(srv.URL, api.WithClient(srv.Client()))
-	if err != nil {
-		t.Fatal("client:", err)
+	c := &testServer{url: srv.URL, http: srv.Client(), resources: resources, changes: changes,
+		users: users, workloads: workloads, engine: authorizer}
+	c.Client = c.as(t, root).Client
+	return c
+}
+
+// settled 让每次检查先等投射追上当前 revision：测试的是 API 的授权语义，不受投射滞后影响。failing 模拟引擎出错。
+type settled struct {
+	*authz.Engine
+	projector *projection.Projector
+	resources *resource.Store
+	failing   atomic.Bool
+}
+
+var errEngine = errors.New("authorization engine unavailable")
+
+func (s *settled) wait(ctx context.Context) error {
+	if s.failing.Load() {
+		return errEngine
 	}
-	return &testServer{Client: client, url: srv.URL, resources: resources, changes: changes}
+	current, err := s.resources.Revision(ctx)
+	if err != nil {
+		return err
+	}
+	deadline := time.Now().Add(10 * time.Second)
+	for s.projector.Projected() < current {
+		if time.Now().After(deadline) {
+			return fmt.Errorf("projection stuck at %d, current %d", s.projector.Projected(), current)
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	return nil
+}
+
+func (s *settled) Check(ctx context.Context, p authz.Principal, relation, object string, structure []authz.Tuple) (bool, error) {
+	if err := s.wait(ctx); err != nil {
+		return false, err
+	}
+	return s.Engine.Check(ctx, p, relation, object, structure)
+}
+
+func (s *settled) ListObjects(ctx context.Context, p authz.Principal, typ, relation string) ([]string, error) {
+	if err := s.wait(ctx); err != nil {
+		return nil, err
+	}
+	return s.Engine.ListObjects(ctx, p, typ, relation)
 }
 
 type testServer struct {
 	*api.Client
 	url       string
+	http      *http.Client
 	resources *resource.Store
 	changes   *broker.Broker
+	users     *authntest.Issuer
+	workloads *authntest.Issuer
+	engine    *settled
+}
+
+func (c *testServer) userToken(t *testing.T, sub string, groups ...string) string {
+	t.Helper()
+	return c.users.Token(t, authntest.Claims{Subject: sub, Audience: audience, Groups: groups, Expiry: time.Now().Add(time.Hour)})
+}
+
+func (c *testServer) client(t *testing.T, token string) *testServer {
+	t.Helper()
+	client, err := api.NewClient(c.url, authntest.Bearer(token), api.WithClient(c.http))
+	if err != nil {
+		t.Fatal("client:", err)
+	}
+	other := *c
+	other.Client = client
+	return &other
+}
+
+// as 是以用户 sub（带 token 中的组）调用 API 的客户端。
+func (c *testServer) as(t *testing.T, sub string, groups ...string) *testServer {
+	t.Helper()
+	return c.client(t, c.userToken(t, sub, groups...))
+}
+
+// asWorkload 是以 SPIFFE ID 调用 API 的客户端。
+func (c *testServer) asWorkload(t *testing.T, id string) *testServer {
+	t.Helper()
+	return c.client(t, c.workloads.Token(t, authntest.Claims{Subject: id, Audience: audience, Expiry: time.Now().Add(time.Hour)}))
 }
 
 // stream 在后台读取事件。生成的客户端只在重连时使用 Next 的 ctx，读取阻塞时要靠关闭流来结束。
@@ -273,7 +375,7 @@ func TestDeletingLoadBalancerKeepsItsAddress(t *testing.T) {
 		t.Fatalf("repeated delete wrote again: revision %s -> %s", deleted.Metadata.Revision, again.Metadata.Revision)
 	}
 
-	_, err = createLB(t.Context(), c, team, "other", "10.62.0.2")
+	_, err = createLB(t.Context(), c, team, otherProject, "10.62.0.2")
 	wantStatus(t, err, http.StatusConflict)
 	_, err = c.ReplaceLoadBalancer(t.Context(), &api.ReplaceLoadBalancer{Spec: lbSpec("10.62.0.2", 80)},
 		api.ReplaceLoadBalancerParams{Project: team, Name: web})
@@ -330,7 +432,7 @@ func TestReplaceLoadBalancer(t *testing.T) {
 func TestProjectOwnsItsResources(t *testing.T) {
 	c := start(t, broker.Options{})
 
-	_, err := createLB(t.Context(), c, "missing", web, "")
+	_, err := createLB(t.Context(), c, missing, web, "")
 	wantStatus(t, err, http.StatusNotFound)
 
 	mustCreateProject(t, c, team)
@@ -423,7 +525,8 @@ func TestSchemaViolationIsBadRequest(t *testing.T) {
 		t.Fatal(err)
 	}
 	req.Header.Set("Content-Type", "application/json")
-	resp, err := http.DefaultClient.Do(req)
+	req.Header.Set("Authorization", "Bearer "+c.userToken(t, root))
+	resp, err := c.http.Do(req)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -436,7 +539,7 @@ func TestSchemaViolationIsBadRequest(t *testing.T) {
 func TestWatchFromListRevisionSeesOnlyLaterChangesOfItsProject(t *testing.T) {
 	c := start(t, broker.Options{})
 	mustCreateProject(t, c, team)
-	mustCreateProject(t, c, "other")
+	mustCreateProject(t, c, otherProject)
 	mustCreateLB(t, c, team, "before", "")
 
 	list, err := c.ListLoadBalancers(t.Context(), api.ListLoadBalancersParams{Project: team})
@@ -448,7 +551,7 @@ func TestWatchFromListRevisionSeesOnlyLaterChangesOfItsProject(t *testing.T) {
 	}
 
 	mustCreateLB(t, c, team, web, "")
-	mustCreateLB(t, c, "other", web, "")
+	mustCreateLB(t, c, otherProject, web, "")
 	if _, err := c.ReplaceLoadBalancer(t.Context(), &api.ReplaceLoadBalancer{Spec: lbSpec("", 443, 80)},
 		api.ReplaceLoadBalancerParams{Project: team, Name: web}); err != nil {
 		t.Fatal("replace:", err)

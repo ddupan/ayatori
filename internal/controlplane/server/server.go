@@ -9,24 +9,47 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"slices"
 	"strings"
 
 	"github.com/ogen-go/ogen/ogenerrors"
 
 	api "go.ddupan.top/ayatori/api/controlplane"
+	"go.ddupan.top/ayatori/internal/controlplane/authn"
 	"go.ddupan.top/ayatori/internal/controlplane/broker"
 	"go.ddupan.top/ayatori/internal/controlplane/resource"
 	"go.ddupan.top/ayatori/internal/controlplane/store"
 )
 
-func New(resources *resource.Store, changes *broker.Broker, logger *slog.Logger) (http.Handler, error) {
-	return api.NewServer(&handler{resources: resources, changes: changes, logger: logger})
+type Options struct {
+	Authenticator Authenticator
+	Authorizer    Authorizer
+	// Admins 是始终拥有全部权限的主体（API 上的写法，如 group:ayatori-admins），由部署方声明，不经授权引擎，
+	// 也不能经 API 撤销（ADR-0029「认证、授权与审计」）。
+	Admins []string
+	Logger *slog.Logger
+}
+
+func New(resources *resource.Store, changes *broker.Broker, options Options) (http.Handler, error) {
+	if options.Authenticator == nil || options.Authorizer == nil {
+		return nil, errors.New("server: authenticator and authorizer are required")
+	}
+	if options.Logger == nil {
+		options.Logger = slog.Default()
+	}
+	authorizer, err := newAuthorizer(options.Authorizer, options.Admins, options.Logger)
+	if err != nil {
+		return nil, err
+	}
+	h := &handler{resources: resources, changes: changes, authorizer: authorizer, logger: options.Logger}
+	return api.NewServer(h, security{options.Authenticator}, api.WithMiddleware(authorizer.middleware))
 }
 
 type handler struct {
-	resources *resource.Store
-	changes   *broker.Broker
-	logger    *slog.Logger
+	resources  *resource.Store
+	changes    *broker.Broker
+	authorizer *authorizer
+	logger     *slog.Logger
 }
 
 var errBadRevision = errors.New("revision is not one returned by this API")
@@ -46,7 +69,16 @@ func ifMatch(header api.OptString) (*store.Revision, error) {
 func (h *handler) NewError(ctx context.Context, err error) *api.ProblemStatusCode {
 	status := http.StatusInternalServerError
 	var invalid *resource.InvalidError
+	var unauthenticated *ogenerrors.SecurityError
 	switch {
+	case errors.Is(err, authn.ErrIssuerUnavailable):
+		status = http.StatusServiceUnavailable
+		h.logger.ErrorContext(ctx, "cannot verify bearer token", "error", err)
+	case errors.As(err, &unauthenticated):
+		status = http.StatusUnauthorized
+		h.logger.InfoContext(ctx, "authentication failed", "error", err)
+	case errors.Is(err, errForbidden):
+		status = http.StatusForbidden
 	case errors.As(err, &invalid):
 		status = http.StatusUnprocessableEntity
 	case errors.Is(err, resource.ErrNotFound):
@@ -98,11 +130,17 @@ func (h *handler) GetProject(ctx context.Context, params api.GetProjectParams) (
 	return &out, nil
 }
 
+// ListProjects 列出调用方能读取的项目；只有平台级权限才列出全部。
 func (h *handler) ListProjects(ctx context.Context) (*api.ProjectList, error) {
+	visible, err := h.authorizer.projects(ctx)
+	if err != nil {
+		return nil, err
+	}
 	items, revision, err := h.resources.ListProjects(ctx)
 	if err != nil {
 		return nil, err
 	}
+	items = slices.DeleteFunc(items, func(p resource.Project) bool { return !visible.contains(p.Meta.Name) })
 	return &api.ProjectList{Items: mapSlice(items, toProject), Revision: formatRevision(revision)}, nil
 }
 
@@ -183,10 +221,15 @@ func (h *handler) GetLoadBalancer(ctx context.Context, params api.GetLoadBalance
 }
 
 func (h *handler) ListLoadBalancers(ctx context.Context, params api.ListLoadBalancersParams) (*api.LoadBalancerList, error) {
+	visible, err := h.authorizer.visible(ctx, string(params.Project), canListLoadBalancers, loadBalancerType)
+	if err != nil {
+		return nil, err
+	}
 	items, revision, err := h.resources.ListLoadBalancers(ctx, string(params.Project))
 	if err != nil {
 		return nil, err
 	}
+	items = slices.DeleteFunc(items, func(lb resource.LoadBalancer) bool { return !visible.contains(lb.Meta.Name) })
 	return &api.LoadBalancerList{Items: mapSlice(items, toLoadBalancer), Revision: formatRevision(revision)}, nil
 }
 
@@ -225,8 +268,13 @@ var eventTypes = map[store.EventType]api.LoadBalancerEventEvent{
 }
 
 // WatchLoadBalancers 在返回前完成订阅，起点过期时以 410 拒绝；流在客户端断开或订阅结束（跟不上）时
-// 结束，客户端以最后的事件 id 重连。
+// 结束，客户端以最后的事件 id 重连。授权与 list 相同，并对每个事件单独检查：撤销在流中途生效。
 func (h *handler) WatchLoadBalancers(ctx context.Context, params api.WatchLoadBalancersParams) (*api.WatchLoadBalancersOK, error) {
+	project := string(params.Project)
+	visible, err := h.authorizer.visible(ctx, project, canListLoadBalancers, loadBalancerType)
+	if err != nil {
+		return nil, err
+	}
 	from, err := h.watchStart(ctx, params.LastEventID.Or(params.Revision.Value))
 	if err != nil {
 		return nil, err
@@ -236,14 +284,21 @@ func (h *handler) WatchLoadBalancers(ctx context.Context, params api.WatchLoadBa
 		return nil, err
 	}
 	context.AfterFunc(ctx, sub.Close)
-	prefix := string(params.Project) + "/"
+	prefix := project + "/"
 	return &api.WatchLoadBalancersOK{Events: func(ctx context.Context, s api.WatchLoadBalancersOKSender) error {
 		for {
 			event, err := sub.Next(ctx)
 			if err != nil {
 				return err
 			}
-			if !strings.HasPrefix(event.Key, prefix) {
+			name, ok := strings.CutPrefix(event.Key, prefix)
+			if !ok {
+				continue
+			}
+			if send, err := visible.event(ctx, h.authorizer, project, name, event.Type); err != nil || !send {
+				if err != nil {
+					return err
+				}
 				continue
 			}
 			var lb resource.LoadBalancer

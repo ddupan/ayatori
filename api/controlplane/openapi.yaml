@@ -6,6 +6,11 @@ info:
     Ayatori 原生控制面 API（ADR-0029）。
 
     revision 是不透明令牌：客户端只能原样回传（If-Match、watch 的起点），不能比较或运算。
+
+    每个请求以 bearer token 认证：人用 iam-login 签发的 ID token，workload 用 SPIFFE JWT-SVID，audience 都是
+    环境的 clientID。缺少或无效的 token 返回 401；没有权限返回 403，不论对象是否存在。
+security:
+  - bearer: []
 paths:
 
   /v1/platform/rolebindings:
@@ -367,6 +372,11 @@ paths:
 
 
 components:
+  securitySchemes:
+    bearer:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
   parameters:
     Project:
       name: project

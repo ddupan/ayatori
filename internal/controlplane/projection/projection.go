@@ -297,6 +297,17 @@ func desired(facts resource.AuthorizationFacts) ([]authz.Tuple, error) {
 	return out, nil
 }
 
+// Structure 是从 s 到平台的结构 tuples。检查时作为 contextual tuples 传入：刚创建、尚未投射的对象与
+// 不存在的对象一样按所在范围的授权求值。
+func Structure(s resource.Scope) []authz.Tuple {
+	var out []authz.Tuple
+	for parent, ok := s.Parent(); ok; parent, ok = s.Parent() {
+		out = append(out, structure(s))
+		s = parent
+	}
+	return out
+}
+
 // structure 把范围连到包含它的范围；关系名是父对象的类型（model.fga 中的 platform、project）。
 func structure(s resource.Scope) authz.Tuple {
 	parent, _ := s.Parent()
@@ -306,7 +317,7 @@ func structure(s resource.Scope) authz.Tuple {
 
 // grant 是绑定在模型中的 tuple：service 是项目上的独立关系，其余角色投射为 grant_<role>。
 func grant(b resource.RoleBinding) (authz.Tuple, error) {
-	user, err := subject(b.Subject)
+	user, err := Subject(b.Subject)
 	if err != nil {
 		return authz.Tuple{}, fmt.Errorf("role binding %s: %w", b.ID, err)
 	}
@@ -319,8 +330,8 @@ func grant(b resource.RoleBinding) (authz.Tuple, error) {
 
 var errSubject = errors.New("unknown subject form")
 
-// subject 把 API 上的主体映射为引擎中的用户：组以成员关系授予，workload 去掉 SPIFFE scheme。
-func subject(s string) (string, error) {
+// Subject 把 API 上的主体映射为引擎中的用户：组以成员关系授予，workload 去掉 SPIFFE scheme。
+func Subject(s string) (string, error) {
 	switch {
 	case strings.HasPrefix(s, "user:"):
 		return s, nil

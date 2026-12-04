@@ -144,7 +144,12 @@ Subscribe(kind, fromRevision) → 有序事件流 | ErrRevisionTooOld（客户�
 ### 认证、授权与审计
 
 - 认证：人经 iam-login OIDC；workload、Agent、节点与自动化经 SPIFFE。Agent 身份由 SPIFFE 取代 CSR 客户端
-  证书，具体用 X.509-SVID mTLS 还是 JWT-SVID 在 PoC 中确定。
+  证书，具体用 X.509-SVID mTLS 还是 JWT-SVID 随 Agent 迁移确定（见「待定」）。
+  - API 只接受 bearer token（`internal/controlplane/authn`）：人用 iam-login 签发的 ID token（主体是 `sub`，组来自
+    `groups` claim），workload 用 SPIRE 签发的 JWT-SVID（主体是 SPIFFE ID），audience 都是环境的 clientID，与
+    ADR-0027 的 CLI 凭据相同。按 token 的 `iss` 选择签发方，用 go-oidc 验证；discovery 在第一次遇到该签发方的
+    token 时进行，签发方不可达不阻塞启动（与 kube-apiserver 的结构化认证配置相同），此时请求得到 503 而不是
+    401：token 无法验证不是调用方的错。
 - 授权：嵌入 OpenFGA 作为求值引擎（`internal/controlplane/authz`，模型 `model.fga`）。依据：维护者讨论
   （"openfga 的模型可能是对的""与其搞 k8s 的 rbac model 不如同时也研究一下主流 cloud 的 model""如果我们接受
   最终一致性呢？"），以及对 AWS、GCP、Azure、OpenStack、Proxmox VE 授权模型的调研。
@@ -175,7 +180,9 @@ Subscribe(kind, fromRevision) → 有序事件流 | ErrRevisionTooOld（客户�
     被应用，并发的修复会把 tuple 写回，水位却已表示撤销生效。写入失败时水位停住、滞后上涨，不跳过任何变更。
     这依赖控制面只有一个主进程（见「进程模型」）；水位只在内存中，重启时先全量修复。
   - 一致性：最终一致。撤销在投射完成后生效；投射滞后（当前 revision 与水位之差，指标
-    `ayatori_authz_projection_lag_revisions`）告警；绑定是否已生效在 API 上如何公布，与执行一起设计。token 中的
+    `ayatori_authz_projection_lag_revisions`）告警。绑定带 `state`（`Pending` 或 `Active`），读取时按水位计算，
+    Terraform 创建后等到 `Active`；删除立即生效于记录，撤销的进度只由滞后指标反映（维护者选择，否决删除时
+    先进入 `Revoking`、投射后由投射回写删除：投射要写回数据库，对象移除时的绑定也要两阶段删除）。token 中的
     组在 token 过期前不随 IdP 变化。先例：AWS 不承诺上限，GCP
     通常 2–7 分钟，Azure 最多 10 分钟，OpenStack 各服务缓存 token 验证结果 300s。
   - list：API 只在项目内列出对象并分页，不提供跨项目列出全部资源的接口（管理员同样如此）。先在项目上检查
@@ -200,6 +207,19 @@ Subscribe(kind, fromRevision) → 有序事件流 | ErrRevisionTooOld（客户�
       与 ListUsers。其表达力服务于大规模多账号委派，homelab 用不上。
     - 检查前等待投射追上（用 revision 自造 zookie）：投射停住时所有请求被拒，包括来修复问题的管理员；
       homelab 主体少，撤销后立刻放入敏感对象的场景罕见。以后需要时可作为检查前的一道闸加入，不改 API 与数据。
+- 执行：每个操作要求的权限是一张表（`internal/controlplane/server/authorize.go`），没有条目的操作被拒绝。
+  - 检查发生在读取任何数据之前，对象由请求路径确定，结构关系作为 contextual tuples 传入：没有权限时返回 403，
+    不论对象是否存在（同 k8s 与 GCP），有权限时才可能得到 404。
+  - 项目只由平台 admin 创建与删除：项目是授权边界，项目 admin 不能删除自己的项目（同 k8s namespace）。
+    Backend 不能单独授予，读写按项目的 view 与 edit；`service` 可以读取。管理角色绑定要求项目或平台的
+    admin，授予单个对象的绑定也由项目 admin 管理。
+  - 部署方声明的管理员（如 `group:ayatori-admins`，部署时配置）拥有全部权限，不经授权引擎，也不是
+    角色绑定、不能经 API 撤销（同 k8s 的 `system:masters`）。由此解决第一个平台 admin 从何而来，并在投射停住
+    或引擎出错时仍能修复；其他主体在引擎出错时被拒绝（fail closed）。否决一次性写入绑定的 bootstrap 命令：
+    命令式步骤，锁死后要重新执行。
+  - watch 对每个事件检查当前权限。对象移除时授予它的绑定一并删除，检查不再通过，所以删除事件还推送给在
+    本条流中看到过该对象、或开始时可见的调用方。只凭对象级绑定可见的调用方若在断线期间对象被移除，续传
+    收不到删除事件，要靠重新 list 发现；有项目级权限的调用方（Agent、cloud-provider）不受影响。
 - 审计：每次写入与其审计记录在同一事务中提交；授权拒绝同样记录 {主体, 权限, 对象, 结果}。
 
 ## 验证：LB PoC
@@ -268,7 +288,8 @@ Terraform provider 声明一个 LB。
 
 ## 待定
 
-- Agent 的 SPIFFE 认证方式（X.509-SVID mTLS 或 JWT-SVID）。
+- Agent 的 SPIFFE 认证方式（X.509-SVID mTLS 或 JWT-SVID）。ADR-0021 不让控制面组件依赖 SPIRE 的 OIDC
+  discovery 的理由（SPIRE 将来可能运行在计算后端管理的机器上）对 Agent 仍然成立，随 Agent 迁移定案。
 - registry 授权是投射到 zot `accessControl`，还是由 Ayatori 经 token 协议在请求时判定（取决于 zot 在
   `bearer.cert` 下是否只依据 token 的 access claims 授权）。
 - 控制面 PostgreSQL 的部署形态与 HA。
