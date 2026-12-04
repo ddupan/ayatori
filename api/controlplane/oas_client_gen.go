@@ -294,6 +294,15 @@ type Invoker interface {
 	//
 	// GET /v1/projects/{project}/backends
 	ListBackends(ctx context.Context, params ListBackendsParams) (*BackendList, error)
+	// ListLoadBalancerHostAssignments invokes listLoadBalancerHostAssignments operation.
+	//
+	// 主机应落地的 LoadBalancer（ADR-0022）：全部项目中未在删除的
+	// LoadBalancer，Backend 已展开。删除中的 LoadBalancer 不再分配，agent
+	// 移除它的本机配置。主机删除中时 purge 为 true、没有分配：agent
+	// 清空本机配置后报告 purged。 平台 admin 与该主机的 agent 可以读取。.
+	//
+	// GET /v1/platform/loadbalancerhosts/{name}/assignments
+	ListLoadBalancerHostAssignments(ctx context.Context, params ListLoadBalancerHostAssignmentsParams) (*HostAssignments, error)
 	// ListLoadBalancerHosts invokes listLoadBalancerHosts operation.
 	//
 	// 全部 LB 主机。要求平台 admin。.
@@ -348,6 +357,17 @@ type Invoker interface {
 	//
 	// PUT /v1/platform/loadbalancerhosts/{name}/status
 	ReplaceLoadBalancerHostStatus(ctx context.Context, request *LoadBalancerHostStatus, params ReplaceLoadBalancerHostStatusParams) (*LoadBalancerHost, error)
+	// WatchLoadBalancerHostAssignments invokes watchLoadBalancerHostAssignments operation.
+	//
+	// 从 revision（通常取自 list）之后推送分配的变化，与 list
+	// 衔接不漏；事件是幂等的，重连后可能再次收到已经收到的 状态。一个
+	// Backend 的变化可能同时改变多个分配：同一 revision 的事件只有最后一个带
+	// id，从它重连不会跳过其余的。 主机开始删除时推送
+	// PURGE，之后不再推送分配；主机移除时流结束。断线重连时 Last-Event-ID
+	// 优先于 revision。 起点已不在保留范围内时返回 410，客户端应重新 list。.
+	//
+	// GET /v1/platform/loadbalancerhosts/{name}/assignments:watch
+	WatchLoadBalancerHostAssignments(ctx context.Context, params WatchLoadBalancerHostAssignmentsParams) (*WatchLoadBalancerHostAssignmentsOK, error)
 	// WatchLoadBalancers invokes watchLoadBalancers operation.
 	//
 	// 从 revision（通常取自 list）之后推送项目中 LoadBalancer
@@ -3216,6 +3236,144 @@ func (c *Client) sendListBackends(ctx context.Context, params ListBackendsParams
 	return result, nil
 }
 
+// ListLoadBalancerHostAssignments invokes listLoadBalancerHostAssignments operation.
+//
+// 主机应落地的 LoadBalancer（ADR-0022）：全部项目中未在删除的
+// LoadBalancer，Backend 已展开。删除中的 LoadBalancer 不再分配，agent
+// 移除它的本机配置。主机删除中时 purge 为 true、没有分配：agent
+// 清空本机配置后报告 purged。 平台 admin 与该主机的 agent 可以读取。.
+//
+// GET /v1/platform/loadbalancerhosts/{name}/assignments
+func (c *Client) ListLoadBalancerHostAssignments(ctx context.Context, params ListLoadBalancerHostAssignmentsParams) (*HostAssignments, error) {
+	res, err := c.sendListLoadBalancerHostAssignments(ctx, params)
+	return res, err
+}
+
+func (c *Client) sendListLoadBalancerHostAssignments(ctx context.Context, params ListLoadBalancerHostAssignmentsParams) (res *HostAssignments, err error) {
+	otelAttrs := []attribute.KeyValue{
+		otelogen.OperationID("listLoadBalancerHostAssignments"),
+		semconv.HTTPRequestMethodKey.String("GET"),
+		semconv.URLTemplateKey.String("/v1/platform/loadbalancerhosts/{name}/assignments"),
+	}
+	otelAttrs = append(otelAttrs, c.cfg.Attributes...)
+
+	// Run stopwatch.
+	startTime := time.Now()
+	defer func() {
+		// Use floating point division here for higher precision (instead of Millisecond method).
+		elapsedDuration := time.Since(startTime)
+		c.duration.Record(ctx, float64(elapsedDuration)/float64(time.Millisecond), metric.WithAttributes(otelAttrs...))
+	}()
+
+	// Increment request counter.
+	c.requests.Add(ctx, 1, metric.WithAttributes(otelAttrs...))
+
+	// Start a span for this request.
+	ctx, span := c.cfg.Tracer.Start(ctx, ListLoadBalancerHostAssignmentsOperation,
+		trace.WithAttributes(otelAttrs...),
+		clientSpanKind,
+	)
+	// Track stage for error reporting.
+	var stage string
+	defer func() {
+		if err != nil {
+			span.RecordError(err)
+			span.SetStatus(codes.Error, stage)
+			c.errors.Add(ctx, 1, metric.WithAttributes(otelAttrs...))
+		}
+		span.End()
+	}()
+
+	stage = "BuildURL"
+	u := uri.Clone(c.requestURL(ctx))
+	var pathParts [3]string
+	pathParts[0] = "/v1/platform/loadbalancerhosts/"
+	{
+		// Encode "name" parameter.
+		e := uri.NewPathEncoder(uri.PathEncoderConfig{
+			Param:   "name",
+			Style:   uri.PathStyleSimple,
+			Explode: false,
+		})
+		if err := func() error {
+			if unwrapped := string(params.Name); true {
+				return e.EncodeValue(conv.StringToString(unwrapped))
+			}
+			return nil
+		}(); err != nil {
+			return res, errors.Wrap(err, "encode path")
+		}
+		encoded, err := e.Result()
+		if err != nil {
+			return res, errors.Wrap(err, "encode path")
+		}
+		pathParts[1] = encoded
+	}
+	pathParts[2] = "/assignments"
+	uri.AddPathParts(u, pathParts[:]...)
+
+	stage = "EncodeRequest"
+	r, err := ht.NewRequest(ctx, "GET", u)
+	if err != nil {
+		return res, errors.Wrap(err, "create request")
+	}
+
+	{
+		type bitset = [1]uint8
+		var satisfied bitset
+		{
+			stage = "Security:Bearer"
+			switch err := c.securityBearer(ctx, ListLoadBalancerHostAssignmentsOperation, r); {
+			case err == nil: // if NO error
+				satisfied[0] |= 1 << 0
+			case errors.Is(err, ogenerrors.ErrSkipClientSecurity):
+				// Skip this security.
+			default:
+				return res, errors.Wrap(err, "security \"Bearer\"")
+			}
+		}
+
+		if ok := func() bool {
+		nextRequirement:
+			for _, requirement := range []bitset{
+				{0b00000001},
+			} {
+				for i, mask := range requirement {
+					if satisfied[i]&mask != mask {
+						continue nextRequirement
+					}
+				}
+				return true
+			}
+			return false
+		}(); !ok {
+			return res, ogenerrors.ErrSecurityRequirementIsNotSatisfied
+		}
+	}
+
+	stage = "SendRequest"
+	resp, err := c.cfg.Client.Do(r)
+	if err != nil {
+		return res, errors.Wrap(err, "do request")
+	}
+	body := resp.Body
+	defer func() {
+		// Drain the body to EOF before closing, so the underlying
+		// connection can be reused by the Transport regardless of the
+		// response status code. See https://github.com/ogen-go/ogen/issues/1670.
+		_, _ = io.Copy(io.Discard, body)
+		_ = body.Close()
+	}()
+
+	stage = "DecodeResponse"
+	result, err := decodeListLoadBalancerHostAssignmentsResponse(resp)
+	if err != nil {
+		return res, errors.Wrap(err, "decode response")
+	}
+
+	return result, nil
+}
+
 // ListLoadBalancerHosts invokes listLoadBalancerHosts operation.
 //
 // 全部 LB 主机。要求平台 admin。.
@@ -4788,6 +4946,242 @@ func (c *Client) sendReplaceLoadBalancerHostStatus(ctx context.Context, request 
 	result, err := decodeReplaceLoadBalancerHostStatusResponse(resp)
 	if err != nil {
 		return res, errors.Wrap(err, "decode response")
+	}
+
+	return result, nil
+}
+
+// WatchLoadBalancerHostAssignments invokes watchLoadBalancerHostAssignments operation.
+//
+// 从 revision（通常取自 list）之后推送分配的变化，与 list
+// 衔接不漏；事件是幂等的，重连后可能再次收到已经收到的 状态。一个
+// Backend 的变化可能同时改变多个分配：同一 revision 的事件只有最后一个带
+// id，从它重连不会跳过其余的。 主机开始删除时推送
+// PURGE，之后不再推送分配；主机移除时流结束。断线重连时 Last-Event-ID
+// 优先于 revision。 起点已不在保留范围内时返回 410，客户端应重新 list。.
+//
+// GET /v1/platform/loadbalancerhosts/{name}/assignments:watch
+func (c *Client) WatchLoadBalancerHostAssignments(ctx context.Context, params WatchLoadBalancerHostAssignmentsParams) (*WatchLoadBalancerHostAssignmentsOK, error) {
+	res, err := c.sendWatchLoadBalancerHostAssignments(ctx, params)
+	return res, err
+}
+
+func (c *Client) sendWatchLoadBalancerHostAssignments(ctx context.Context, params WatchLoadBalancerHostAssignmentsParams) (res *WatchLoadBalancerHostAssignmentsOK, err error) {
+	otelAttrs := []attribute.KeyValue{
+		otelogen.OperationID("watchLoadBalancerHostAssignments"),
+		semconv.HTTPRequestMethodKey.String("GET"),
+		semconv.URLTemplateKey.String("/v1/platform/loadbalancerhosts/{name}/assignments:watch"),
+	}
+	otelAttrs = append(otelAttrs, c.cfg.Attributes...)
+
+	// Run stopwatch.
+	startTime := time.Now()
+	defer func() {
+		// Use floating point division here for higher precision (instead of Millisecond method).
+		elapsedDuration := time.Since(startTime)
+		c.duration.Record(ctx, float64(elapsedDuration)/float64(time.Millisecond), metric.WithAttributes(otelAttrs...))
+	}()
+
+	// Increment request counter.
+	c.requests.Add(ctx, 1, metric.WithAttributes(otelAttrs...))
+
+	// Start a span for this request.
+	ctx, span := c.cfg.Tracer.Start(ctx, WatchLoadBalancerHostAssignmentsOperation,
+		trace.WithAttributes(otelAttrs...),
+		clientSpanKind,
+	)
+	// Track stage for error reporting.
+	var stage string
+	defer func() {
+		if err != nil {
+			span.RecordError(err)
+			span.SetStatus(codes.Error, stage)
+			c.errors.Add(ctx, 1, metric.WithAttributes(otelAttrs...))
+		}
+		span.End()
+	}()
+
+	stage = "BuildURL"
+	u := uri.Clone(c.requestURL(ctx))
+	var pathParts [3]string
+	pathParts[0] = "/v1/platform/loadbalancerhosts/"
+	{
+		// Encode "name" parameter.
+		e := uri.NewPathEncoder(uri.PathEncoderConfig{
+			Param:   "name",
+			Style:   uri.PathStyleSimple,
+			Explode: false,
+		})
+		if err := func() error {
+			if unwrapped := string(params.Name); true {
+				return e.EncodeValue(conv.StringToString(unwrapped))
+			}
+			return nil
+		}(); err != nil {
+			return res, errors.Wrap(err, "encode path")
+		}
+		encoded, err := e.Result()
+		if err != nil {
+			return res, errors.Wrap(err, "encode path")
+		}
+		pathParts[1] = encoded
+	}
+	pathParts[2] = "/assignments:watch"
+	uri.AddPathParts(u, pathParts[:]...)
+
+	stage = "EncodeQueryParams"
+	q := uri.NewQueryEncoder()
+	{
+		// Encode "revision" parameter.
+		cfg := uri.QueryParameterEncodingConfig{
+			Name:    "revision",
+			Style:   uri.QueryStyleForm,
+			Explode: true,
+		}
+
+		if err := q.EncodeParam(cfg, func(e uri.Encoder) error {
+			if val, ok := params.Revision.Get(); ok {
+				return e.EncodeValue(conv.StringToString(val))
+			}
+			return nil
+		}); err != nil {
+			return res, errors.Wrap(err, "encode query")
+		}
+	}
+	u.RawQuery = q.Values().Encode()
+
+	stage = "EncodeRequest"
+	r, err := ht.NewRequest(ctx, "GET", u)
+	if err != nil {
+		return res, errors.Wrap(err, "create request")
+	}
+
+	stage = "EncodeHeaderParams"
+	h := uri.NewHeaderEncoder(r.Header)
+	{
+		cfg := uri.HeaderParameterEncodingConfig{
+			Name:    "Last-Event-ID",
+			Explode: false,
+		}
+		if err := h.EncodeParam(cfg, func(e uri.Encoder) error {
+			if val, ok := params.LastEventID.Get(); ok {
+				return e.EncodeValue(conv.StringToString(val))
+			}
+			return nil
+		}); err != nil {
+			return res, errors.Wrap(err, "encode header")
+		}
+	}
+
+	sseOptions := c.cfg.sseCfg
+	r.Header.Set("Cache-Control", "no-cache")
+	lastEventID := r.Header.Get("Last-Event-ID")
+	if lastEventID == "" {
+		lastEventID = sseOptions.LastEventID
+	}
+	if lastEventID != "" {
+		r.Header.Set("Last-Event-ID", lastEventID)
+		sseOptions.LastEventID = lastEventID
+	}
+	{
+		type bitset = [1]uint8
+		var satisfied bitset
+		{
+			stage = "Security:Bearer"
+			switch err := c.securityBearer(ctx, WatchLoadBalancerHostAssignmentsOperation, r); {
+			case err == nil: // if NO error
+				satisfied[0] |= 1 << 0
+			case errors.Is(err, ogenerrors.ErrSkipClientSecurity):
+				// Skip this security.
+			default:
+				return res, errors.Wrap(err, "security \"Bearer\"")
+			}
+		}
+
+		if ok := func() bool {
+		nextRequirement:
+			for _, requirement := range []bitset{
+				{0b00000001},
+			} {
+				for i, mask := range requirement {
+					if satisfied[i]&mask != mask {
+						continue nextRequirement
+					}
+				}
+				return true
+			}
+			return false
+		}(); !ok {
+			return res, ogenerrors.ErrSecurityRequirementIsNotSatisfied
+		}
+	}
+
+	stage = "SendRequest"
+	resp, err := c.cfg.Client.Do(r)
+	if err != nil {
+		return res, errors.Wrap(err, "do request")
+	}
+
+	stage = "DecodeResponse"
+	result, err := decodeWatchLoadBalancerHostAssignmentsResponse(resp)
+	if err != nil {
+		_ = resp.Body.Close()
+		return res, errors.Wrap(err, "decode response")
+	}
+	ct, _, err := mime.ParseMediaType(resp.Header.Get("Content-Type"))
+	if err != nil {
+		_ = resp.Body.Close()
+		return res, errors.Wrap(err, "parse media type")
+	}
+	// For SSE response keep the body open for streaming.
+	if ht.MatchContentType("text/event-stream", ct) {
+		result.initSSEStream(func(reconnectCtx context.Context, lastEventID string) (*http.Response, error) {
+			reconnectReq := r.Clone(reconnectCtx)
+			if r.GetBody != nil {
+				body, err := r.GetBody()
+				if err != nil {
+					return nil, errors.Wrap(err, "clone reconnect body")
+				}
+				reconnectReq.Body = body
+			} else if r.Body != nil && r.Body != http.NoBody {
+				return nil, errors.New("reconnect request body is not readable")
+			}
+			reconnectReq.Header.Set("Cache-Control", "no-cache")
+			reconnectReq.Header.Set("Accept", "text/event-stream")
+			if lastEventID != "" {
+				reconnectReq.Header.Set("Last-Event-ID", lastEventID)
+			} else {
+				reconnectReq.Header.Del("Last-Event-ID")
+			}
+
+			reconnectResp, err := c.cfg.Client.Do(reconnectReq)
+			if err != nil {
+				return nil, errors.Wrap(err, "do reconnect request")
+			}
+
+			// SSE standard treats 204 No Content as an explicit instruction to stop reconnecting.
+			if reconnectResp.StatusCode == http.StatusNoContent {
+				_ = reconnectResp.Body.Close()
+				return nil, sse.ErrNoReconnect
+			}
+			if reconnectResp.StatusCode != resp.StatusCode {
+				_ = reconnectResp.Body.Close()
+				return nil, validate.UnexpectedStatusCodeWithResponse(reconnectResp)
+			}
+			ct, _, err := mime.ParseMediaType(reconnectResp.Header.Get("Content-Type"))
+			if err != nil {
+				_ = reconnectResp.Body.Close()
+				return nil, errors.Wrap(err, "parse reconnect media type")
+			}
+			if !ht.MatchContentType("text/event-stream", ct) {
+				_ = reconnectResp.Body.Close()
+				return nil, validate.InvalidContentType(ct)
+			}
+
+			return reconnectResp, nil
+		}, sseOptions)
+	} else {
+		_ = resp.Body.Close()
 	}
 
 	return result, nil

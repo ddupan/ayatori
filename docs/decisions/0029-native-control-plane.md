@@ -266,6 +266,13 @@ LB 主机（`/v1/platform/loadbalancerhosts`）属于平台。status 的内容�
   事务中移除。主机不可达时，平台 admin 以 `?force=true` 立即移除（维护者选择；否决只在心跳超时后才允许强制：
   重新部署时要等满超时）。审计中，强制移除是管理员写入的删除（变更类型 `DELETED`），普通删除只是开始删除
   （`MODIFIED`）。
+- 期望配置：agent 不读 LoadBalancer 与 Backend，而读主机的分配（`GET …/{name}/assignments` 与
+  `…/assignments:watch`）：全部项目中未在删除的 LoadBalancer，引用的 Backend 已展开，digest 由服务端用
+  `Snapshot.Digest` 算出（维护者确认）。agent 因此不需要任何项目的权限。删除中的 LoadBalancer 不再分配，agent
+  按它移除孤儿配置的方式清理；主机删除中时 list 带 `purge`、watch 推送 `PURGE`，分配是 agent 唯一的期望状态
+  来源（维护者选择；否决 agent 轮询自己的主机看删除：要等一个周期，且期望状态分在两处）。分配不另存一份：
+  watch 跟随 LoadBalancer、Backend 与主机的变更，对每个变更读出受影响的分配的当前状态推送，事件因此是幂等的；
+  同一 revision 的多个事件只有最后一个带 id，重连不会跳过其余的。主机移除或调用方不再有权限时流结束。
 
 ## 验证：LB PoC
 

@@ -91,7 +91,8 @@ func start(t *testing.T, options broker.Options) *testServer {
 
 	c := &testServer{url: srv.URL, http: srv.Client(), db: db, resources: resources, changes: changes,
 		users: users, workloads: spire, engine: authorizer, projection: projector}
-	c.Client = c.as(t, root).Client
+	rootClient := c.as(t, root)
+	c.Client, c.token = rootClient.Client, rootClient.token
 	return c
 }
 
@@ -182,6 +183,8 @@ func (s *settled) ListObjects(ctx context.Context, p authz.Principal, typ, relat
 
 type testServer struct {
 	*api.Client
+	// token 是 Client 使用的 bearer token。
+	token      string
 	url        string
 	http       *http.Client
 	db         *store.DB
@@ -205,7 +208,7 @@ func (c *testServer) client(t *testing.T, token string) *testServer {
 		t.Fatal("client:", err)
 	}
 	other := *c
-	other.Client = client
+	other.Client, other.token = client, token
 	return &other
 }
 
