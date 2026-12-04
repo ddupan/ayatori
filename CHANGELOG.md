@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.6.2 (2026-12-03)
+
+<!-- Release notes generated using configuration in .github/release.yml at main -->
+
+## What's Changed
+### 其他变更
+* fix(cloudprovider): SPIRE 尚未签发身份时短暂重试，不立即退出 by @panxiao81 in https://github.com/ddupan/ayatori/pull/63
+
+
+**Full Changelog**: https://github.com/ddupan/ayatori/compare/v0.6.1...v0.6.2
+
 ## 0.6.1 (2026-11-30)
 
 <!-- Release notes generated using configuration in .github/release.yml at main -->
