@@ -1259,6 +1259,17 @@ func (s *RoleBinding) Validate() error {
 			Error: err,
 		})
 	}
+	if err := func() error {
+		if err := s.State.Validate(); err != nil {
+			return err
+		}
+		return nil
+	}(); err != nil {
+		failures = append(failures, validate.FieldError{
+			Name:  "state",
+			Error: err,
+		})
+	}
 	if len(failures) > 0 {
 		return &validate.Error{Fields: failures}
 	}
@@ -1303,6 +1314,17 @@ func (s *RoleBindingList) Validate() error {
 		return &validate.Error{Fields: failures}
 	}
 	return nil
+}
+
+func (s RoleBindingState) Validate() error {
+	switch s {
+	case "Pending":
+		return nil
+	case "Active":
+		return nil
+	default:
+		return errors.Errorf("invalid value: %v", s)
+	}
 }
 
 func (s Subject) Validate() error {

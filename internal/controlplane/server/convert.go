@@ -145,13 +145,18 @@ func mapSlice[T, U any](items []T, f func(T) U) []U {
 	return out
 }
 
-func toRoleBinding(b resource.RoleBinding) api.RoleBinding {
+// toRoleBinding 按投射的水位给出 state：绑定不可修改，它的 revision 就是创建时的 revision。
+func toRoleBinding(b resource.RoleBinding, projected store.Revision) api.RoleBinding {
 	out := api.RoleBinding{
 		ID:        b.ID,
 		Role:      api.Role(b.Role),
 		Subject:   api.Subject(b.Subject),
 		Revision:  formatRevision(b.Revision),
 		CreatedAt: b.CreatedAt,
+		State:     api.RoleBindingStatePending,
+	}
+	if b.Revision <= projected {
+		out.State = api.RoleBindingStateActive
 	}
 	if b.Target != "" {
 		out.Target = api.NewOptTarget(api.Target(b.Target))

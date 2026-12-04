@@ -24,6 +24,8 @@ import (
 type Options struct {
 	Authenticator Authenticator
 	Authorizer    Authorizer
+	// Projection 给出授权引擎中已生效的 revision，角色绑定的 state 据此计算。
+	Projection Projection
 	// Admins 是始终拥有全部权限的主体（API 上的写法，如 group:ayatori-admins），由部署方声明，不经授权引擎，
 	// 也不能经 API 撤销（ADR-0029「认证、授权与审计」）。
 	Admins []string
@@ -31,8 +33,8 @@ type Options struct {
 }
 
 func New(resources *resource.Store, changes *broker.Broker, options Options) (http.Handler, error) {
-	if options.Authenticator == nil || options.Authorizer == nil {
-		return nil, errors.New("server: authenticator and authorizer are required")
+	if options.Authenticator == nil || options.Authorizer == nil || options.Projection == nil {
+		return nil, errors.New("server: authenticator, authorizer and projection are required")
 	}
 	if options.Logger == nil {
 		options.Logger = slog.Default()
@@ -41,14 +43,22 @@ func New(resources *resource.Store, changes *broker.Broker, options Options) (ht
 	if err != nil {
 		return nil, err
 	}
-	h := &handler{resources: resources, changes: changes, authorizer: authorizer, logger: options.Logger}
+	h := &handler{resources: resources, changes: changes, authorizer: authorizer, projection: options.Projection,
+		logger: options.Logger}
 	return api.NewServer(h, security{options.Authenticator}, api.WithMiddleware(authorizer.middleware))
+}
+
+// Projection 是授权事实的投射（projection.Projector）。
+type Projection interface {
+	// Projected 之前及当时提交的变更都已在授权引擎中生效。
+	Projected() store.Revision
 }
 
 type handler struct {
 	resources  *resource.Store
 	changes    *broker.Broker
 	authorizer *authorizer
+	projection Projection
 	logger     *slog.Logger
 }
 

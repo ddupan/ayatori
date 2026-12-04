@@ -13,7 +13,9 @@ import (
 	"uuid"
 
 	api "go.ddupan.top/ayatori/api/controlplane"
+	"go.ddupan.top/ayatori/internal/controlplane/authz"
 	"go.ddupan.top/ayatori/internal/controlplane/broker"
+	"go.ddupan.top/ayatori/internal/controlplane/projection"
 	"go.ddupan.top/ayatori/internal/controlplane/resource"
 	"go.ddupan.top/ayatori/internal/controlplane/store"
 )
@@ -288,5 +290,52 @@ func TestRoleBindingChangesAreRecorded(t *testing.T) {
 		if event.Type != want.typ || event.Key != want.id.String() {
 			t.Fatalf("got %s %s, want %s %s", event.Type, event.Key, want.typ, want.id)
 		}
+	}
+}
+
+// 绑定在投射到授权引擎之后才是 Active：Terraform 等到 Active 再使用权限。主进程重启后水位从 0 开始，
+// 全量修复完成前不报告 Active。
+func TestRoleBindingIsActiveOnceProjected(t *testing.T) {
+	c := start(t, broker.Options{})
+	ctx := t.Context()
+	mustCreateProject(t, c, team)
+
+	c.projection.stop()
+	created := mustBind(t, c, "", viewRole, "user:v")
+	platform, err := c.CreatePlatformRoleBinding(ctx, &api.CreatePlatformRoleBinding{Role: adminRole, Subject: "user:p"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if created.State != api.RoleBindingStatePending || platform.State != api.RoleBindingStatePending {
+		t.Fatalf("created while projection is stopped: %s and %s, want Pending", created.State, platform.State)
+	}
+	got, err := c.GetProjectRoleBinding(ctx, api.GetProjectRoleBindingParams{Project: team, Binding: created.ID})
+	if err != nil || got.State != api.RoleBindingStatePending {
+		t.Fatalf("get while projection is stopped: %v, %v", got, err)
+	}
+
+	c.projection.start(t)
+	deadline := time.Now().Add(10 * time.Second)
+	for {
+		list, err := c.ListProjectRoleBindings(ctx, api.ListProjectRoleBindingsParams{Project: team})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(list.Items) == 1 && list.Items[0].State == api.RoleBindingStateActive {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("binding is still %s", list.Items[0].State)
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	// Active 意味着已经生效：直接问授权引擎，不等投射。
+	scope := resource.ProjectScope(team)
+	if ok, err := c.engine.Engine.Check(ctx, authz.User("v"), "can_get", scope.String(), projection.Structure(scope)); err != nil || !ok {
+		t.Errorf("active binding does not grant view: %v, %v", ok, err)
+	}
+	platforms, err := c.ListPlatformRoleBindings(ctx)
+	if err != nil || len(platforms.Items) != 1 || platforms.Items[0].State != api.RoleBindingStateActive {
+		t.Errorf("platform bindings = %+v, %v", platforms, err)
 	}
 }
