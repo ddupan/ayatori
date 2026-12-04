@@ -38,9 +38,12 @@ type Config struct {
 	// Interval 是收敛间隔，也是 frontend 消失到撤回的最长延迟。
 	Interval       metav1.Duration `json:"interval"`
 	MetricsAddress string          `json:"metricsAddress"`
-	// NodeName 设置后 agent 加入控制面，注册为 Node（ADR-0022）；为空时只在本机宣告，迁移期间
-	// 尚未首次签发的主机照常工作。
+	// NodeName 设置后 agent 加入控制面（ADR-0022）：native 控制面中是 LoadBalancerHost 的名称，
+	// Kubernetes 控制面中注册为同名 Node。为空时只在本机宣告，尚未加入控制面的主机照常工作。
 	NodeName string `json:"nodeName,omitempty"`
+	// ControlPlane 设置后 agent 加入 native 控制面（ADR-0029），与 credentialsDir、kubeconfig 互斥；
+	// 需要 nodeName 与 dataPlane。
+	ControlPlane *ControlPlane `json:"controlPlane,omitempty"`
 	// CredentialsDir 是客户端证书身份目录（ADR-0021）：部署方写入 bootstrap-kubeconfig，agent 以
 	// system:ayatori:node:<nodeName> 申请证书并自行续签。
 	CredentialsDir string `json:"credentialsDir,omitempty"`
@@ -49,6 +52,16 @@ type Config struct {
 	// DataPlane 设置后 agent watch LoadBalancer 与 Backend，经本机 Data Plane API 收敛 HAProxy
 	// （ADR-0022）；需要 nodeName。迁移期间与 manager 的远程收敛二选一，按环境整体切换。
 	DataPlane *DataPlane `json:"dataPlane,omitempty"`
+}
+
+// ControlPlane 是 native 控制面。agent 以本机 SPIRE agent 签发的 JWT-SVID 认证（Workload API 地址取
+// SPIFFE_ENDPOINT_SOCKET，缺省为 homelab 节点上的 spire-agent socket）。
+type ControlPlane struct {
+	URL string `json:"url"`
+	// Audience 是 JWT-SVID 的 audience，即控制面接受的 audience。
+	Audience string `json:"audience"`
+	// CAFile 是控制面证书的 CA（PEM）；为空时使用系统信任的 CA。
+	CAFile string `json:"caFile,omitempty"`
 }
 
 // DataPlane 是本机 Data Plane API；只监听 loopback，凭据由 cookbook 在本机生成。
@@ -113,11 +126,23 @@ func (c Config) validate() error {
 	if c.Interval.Duration < 0 {
 		errs = append(errs, errors.New("interval must be positive"))
 	}
-	if c.NodeName != "" && (c.CredentialsDir == "") == (c.Kubeconfig == "") {
-		errs = append(errs, errors.New("nodeName needs exactly one of credentialsDir and kubeconfig"))
-	}
-	if c.NodeName == "" && (c.CredentialsDir != "" || c.Kubeconfig != "" || c.DataPlane != nil) {
-		errs = append(errs, errors.New("credentialsDir, kubeconfig and dataPlane need nodeName"))
+	switch cp := c.ControlPlane; {
+	case c.NodeName == "":
+		if cp != nil || c.CredentialsDir != "" || c.Kubeconfig != "" || c.DataPlane != nil {
+			errs = append(errs, errors.New("controlPlane, credentialsDir, kubeconfig and dataPlane need nodeName"))
+		}
+	case cp != nil:
+		if c.CredentialsDir != "" || c.Kubeconfig != "" {
+			errs = append(errs, errors.New("controlPlane excludes credentialsDir and kubeconfig"))
+		}
+		if cp.URL == "" || cp.Audience == "" {
+			errs = append(errs, errors.New("controlPlane needs url and audience"))
+		}
+		if c.DataPlane == nil {
+			errs = append(errs, errors.New("controlPlane needs dataPlane"))
+		}
+	case (c.CredentialsDir == "") == (c.Kubeconfig == ""):
+		errs = append(errs, errors.New("nodeName needs one of controlPlane, credentialsDir and kubeconfig"))
 	}
 	if d := c.DataPlane; d != nil && (d.URL == "" || d.Username == "" || d.PasswordFile == "") {
 		errs = append(errs, errors.New("dataPlane needs url, username and passwordFile"))
@@ -172,6 +197,7 @@ type Agent struct {
 	status loadbalancer.AgentStatus
 	// loadBalancers 是最近一轮本机收敛的结果；不在本机收敛时为空。
 	loadBalancers []hostLoadBalancer
+	converged     bool
 	// purged 表示自己的 LoadBalancerHost 删除中、本机配置已全部清除。
 	purged bool
 }
@@ -184,7 +210,12 @@ func New(ctx context.Context, config Config, vips VIPs, registry prometheus.Regi
 	}
 	var plane controlPlane
 	stopPlane := func() {}
-	if config.NodeName != "" {
+	switch {
+	case config.ControlPlane != nil:
+		if plane, err = newNativePlane(config, logger); err != nil {
+			return nil, err
+		}
+	case config.NodeName != "":
 		plane, stopPlane = newKubePlane(config, registry, logger)
 	}
 	speaker, err := StartSpeaker(ctx, config, logger)

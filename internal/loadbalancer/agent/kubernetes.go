@@ -133,7 +133,8 @@ func (p *kubePlane) Desired(ctx context.Context) (desired, error) {
 		if err != nil {
 			return desired{}, err
 		}
-		out.loadBalancers = append(out.loadBalancers, assigned{snapshot: snapshot, deleting: !object.DeletionTimestamp.IsZero()})
+		out.loadBalancers = append(out.loadBalancers, assigned{snapshot: snapshot, digest: snapshot.Digest(),
+			deleting: !object.DeletionTimestamp.IsZero()})
 	}
 	return out, nil
 }
