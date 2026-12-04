@@ -61,15 +61,12 @@ func start(t *testing.T, options broker.Options) *testServer {
 
 	resources := resource.New(db, pool)
 	changes := broker.New(db, options)
-	projector, err := projection.New(db, resources, engine, projection.Options{PollInterval: 20 * time.Millisecond,
-		Logger: slog.New(slog.DiscardHandler)})
-	if err != nil {
-		t.Fatal("projection:", err)
-	}
+	projector := &runningProjection{db: db, resources: resources, engine: engine}
+	projector.start(t)
+	t.Cleanup(projector.stop)
 	ctx, cancel := context.WithCancel(context.Background())
 	var wg sync.WaitGroup
 	wg.Go(func() { _ = changes.Run(ctx) })
-	wg.Go(func() { _ = projector.Run(ctx) })
 
 	users, workloads := authntest.NewIssuer(t), authntest.NewIssuer(t)
 	authenticator, err := authn.New(authn.Config{Audience: audience, Users: users.Config(), Workloads: workloads.Config()})
@@ -78,7 +75,7 @@ func start(t *testing.T, options broker.Options) *testServer {
 	}
 	authorizer := &settled{Engine: engine, projector: projector, resources: resources}
 	handler, err := server.New(resources, changes, server.Options{Authenticator: authenticator, Authorizer: authorizer,
-		Admins: []string{"user:" + root, "group:" + adminGroup}, Logger: slog.New(slog.DiscardHandler)})
+		Projection: projector, Admins: []string{"user:" + root, "group:" + adminGroup}, Logger: slog.New(slog.DiscardHandler)})
 	if err != nil {
 		t.Fatal("server:", err)
 	}
@@ -90,15 +87,58 @@ func start(t *testing.T, options broker.Options) *testServer {
 	})
 
 	c := &testServer{url: srv.URL, http: srv.Client(), resources: resources, changes: changes,
-		users: users, workloads: workloads, engine: authorizer}
+		users: users, workloads: workloads, engine: authorizer, projection: projector}
 	c.Client = c.as(t, root).Client
 	return c
+}
+
+// runningProjection 是当前运行的投射：测试可以停下它，或换成一个新的（同主进程重启，水位从 0 开始）。
+type runningProjection struct {
+	db        *store.DB
+	resources *resource.Store
+	engine    *authz.Engine
+
+	mu      sync.Mutex
+	current *projection.Projector
+	cancel  context.CancelFunc
+	done    chan struct{}
+}
+
+func (r *runningProjection) start(t *testing.T) {
+	t.Helper()
+	p, err := projection.New(r.db, r.resources, r.engine, projection.Options{PollInterval: 20 * time.Millisecond,
+		Logger: slog.New(slog.DiscardHandler)})
+	if err != nil {
+		t.Fatal("projection:", err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		_ = p.Run(ctx)
+	}()
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.current, r.cancel, r.done = p, cancel, done
+}
+
+func (r *runningProjection) stop() {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.cancel()
+	<-r.done
+}
+
+func (r *runningProjection) Projected() store.Revision {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.current.Projected()
 }
 
 // settled 让每次检查先等投射追上当前 revision：测试的是 API 的授权语义，不受投射滞后影响。failing 模拟引擎出错。
 type settled struct {
 	*authz.Engine
-	projector *projection.Projector
+	projector *runningProjection
 	resources *resource.Store
 	failing   atomic.Bool
 }
@@ -139,13 +179,14 @@ func (s *settled) ListObjects(ctx context.Context, p authz.Principal, typ, relat
 
 type testServer struct {
 	*api.Client
-	url       string
-	http      *http.Client
-	resources *resource.Store
-	changes   *broker.Broker
-	users     *authntest.Issuer
-	workloads *authntest.Issuer
-	engine    *settled
+	url        string
+	http       *http.Client
+	resources  *resource.Store
+	changes    *broker.Broker
+	users      *authntest.Issuer
+	workloads  *authntest.Issuer
+	engine     *settled
+	projection *runningProjection
 }
 
 func (c *testServer) userToken(t *testing.T, sub string, groups ...string) string {

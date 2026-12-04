@@ -88,7 +88,7 @@ func New(ctx context.Context, config Config) (*App, error) {
 		return nil, err
 	}
 	if a.Handler, err = server.New(resources, a.changes, server.Options{
-		Authenticator: authenticator, Authorizer: engine, Admins: config.Admins, Logger: config.Logger,
+		Authenticator: authenticator, Authorizer: engine, Projection: a.projector, Admins: config.Admins, Logger: config.Logger,
 	}); err != nil {
 		a.Close()
 		return nil, err

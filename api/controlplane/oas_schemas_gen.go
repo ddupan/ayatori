@@ -2033,6 +2033,12 @@ type RoleBinding struct {
 	Target    OptTarget `json:"target"`
 	Revision  string    `json:"revision"`
 	CreatedAt time.Time `json:"createdAt"`
+	// Active 表示绑定已在授权引擎中生效；Pending
+	// 表示还没有，此时它授予的权限可能尚未生效。授权是最终一致的，
+	// 创建后等到 Active
+	// 再使用权限。控制面重启后，已生效的绑定在投射完成全量比对前也报告
+	// Pending。删除立即从 记录中移除，权限收回的进度不在这里反映。.
+	State RoleBindingState `json:"state"`
 }
 
 // GetID returns the value of ID.
@@ -2065,6 +2071,11 @@ func (s *RoleBinding) GetCreatedAt() time.Time {
 	return s.CreatedAt
 }
 
+// GetState returns the value of State.
+func (s *RoleBinding) GetState() RoleBindingState {
+	return s.State
+}
+
 // SetID sets the value of ID.
 func (s *RoleBinding) SetID(val uuid.UUID) {
 	s.ID = val
@@ -2095,6 +2106,11 @@ func (s *RoleBinding) SetCreatedAt(val time.Time) {
 	s.CreatedAt = val
 }
 
+// SetState sets the value of State.
+func (s *RoleBinding) SetState(val RoleBindingState) {
+	s.State = val
+}
+
 // Ref: #/components/schemas/RoleBindingList
 type RoleBindingList struct {
 	Items    []RoleBinding `json:"items"`
@@ -2119,6 +2135,52 @@ func (s *RoleBindingList) SetItems(val []RoleBinding) {
 // SetRevision sets the value of Revision.
 func (s *RoleBindingList) SetRevision(val string) {
 	s.Revision = val
+}
+
+// Active 表示绑定已在授权引擎中生效；Pending
+// 表示还没有，此时它授予的权限可能尚未生效。授权是最终一致的，
+// 创建后等到 Active
+// 再使用权限。控制面重启后，已生效的绑定在投射完成全量比对前也报告
+// Pending。删除立即从 记录中移除，权限收回的进度不在这里反映。.
+type RoleBindingState string
+
+const (
+	RoleBindingStatePending RoleBindingState = "Pending"
+	RoleBindingStateActive  RoleBindingState = "Active"
+)
+
+// AllValues returns all RoleBindingState values.
+func (RoleBindingState) AllValues() []RoleBindingState {
+	return []RoleBindingState{
+		RoleBindingStatePending,
+		RoleBindingStateActive,
+	}
+}
+
+// MarshalText implements encoding.TextMarshaler.
+func (s RoleBindingState) MarshalText() ([]byte, error) {
+	switch s {
+	case RoleBindingStatePending:
+		return []byte(s), nil
+	case RoleBindingStateActive:
+		return []byte(s), nil
+	default:
+		return nil, errors.Errorf("invalid value: %q", s)
+	}
+}
+
+// UnmarshalText implements encoding.TextUnmarshaler.
+func (s *RoleBindingState) UnmarshalText(data []byte) error {
+	switch RoleBindingState(data) {
+	case RoleBindingStatePending:
+		*s = RoleBindingStatePending
+		return nil
+	case RoleBindingStateActive:
+		*s = RoleBindingStateActive
+		return nil
+	default:
+		return errors.Errorf("invalid value: %q", data)
+	}
 }
 
 type Subject string

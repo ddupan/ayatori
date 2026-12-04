@@ -180,8 +180,9 @@ Subscribe(kind, fromRevision) → 有序事件流 | ErrRevisionTooOld（客户�
     被应用，并发的修复会把 tuple 写回，水位却已表示撤销生效。写入失败时水位停住、滞后上涨，不跳过任何变更。
     这依赖控制面只有一个主进程（见「进程模型」）；水位只在内存中，重启时先全量修复。
   - 一致性：最终一致。撤销在投射完成后生效；投射滞后（当前 revision 与水位之差，指标
-    `ayatori_authz_projection_lag_revisions`）告警。绑定带 `state`（`Pending` 或 `Active`），读取时按水位计算，
-    Terraform 创建后等到 `Active`；删除立即生效于记录，撤销的进度只由滞后指标反映（维护者选择，否决删除时
+    `ayatori_authz_projection_lag_revisions`）告警。绑定带 `state`（`Pending` 或 `Active`），读取时按水位计算
+    （绑定不可修改，revision 不超过水位即 `Active`），Terraform 创建后等到 `Active`。水位只在内存中，主进程重启后
+    全量修复完成前已生效的绑定也报告 `Pending`：宁可让调用方多等，不报告未经确认的生效；删除立即生效于记录，撤销的进度只由滞后指标反映（维护者选择，否决删除时
     先进入 `Revoking`、投射后由投射回写删除：投射要写回数据库，对象移除时的绑定也要两阶段删除）。token 中的
     组在 token 过期前不随 IdP 变化。先例：AWS 不承诺上限，GCP
     通常 2–7 分钟，Azure 最多 10 分钟，OpenStack 各服务缓存 token 验证结果 300s。

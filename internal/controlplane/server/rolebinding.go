@@ -13,7 +13,12 @@ func (h *handler) listRoleBindings(ctx context.Context, scope resource.Scope) (*
 	if err != nil {
 		return nil, err
 	}
-	return &api.RoleBindingList{Items: mapSlice(items, toRoleBinding), Revision: formatRevision(revision)}, nil
+	projected := h.projection.Projected()
+	out := &api.RoleBindingList{Items: make([]api.RoleBinding, 0, len(items)), Revision: formatRevision(revision)}
+	for _, b := range items {
+		out.Items = append(out.Items, toRoleBinding(b, projected))
+	}
+	return out, nil
 }
 
 func (h *handler) createRoleBinding(ctx context.Context, scope resource.Scope, role api.Role, subject api.Subject) (*api.RoleBinding, error) {
@@ -21,7 +26,7 @@ func (h *handler) createRoleBinding(ctx context.Context, scope resource.Scope, r
 	if err != nil {
 		return nil, err
 	}
-	out := toRoleBinding(b)
+	out := toRoleBinding(b, h.projection.Projected())
 	return &out, nil
 }
 
@@ -30,7 +35,7 @@ func (h *handler) getRoleBinding(ctx context.Context, scope resource.Scope, id u
 	if err != nil {
 		return nil, err
 	}
-	out := toRoleBinding(b)
+	out := toRoleBinding(b, h.projection.Projected())
 	return &out, nil
 }
 

@@ -4426,15 +4426,20 @@ func (s *RoleBinding) encodeFields(e *jx.Encoder) {
 		e.FieldStart("createdAt")
 		json.EncodeDateTime(e, s.CreatedAt)
 	}
+	{
+		e.FieldStart("state")
+		s.State.Encode(e)
+	}
 }
 
-var jsonFieldsNameOfRoleBinding = [6]string{
+var jsonFieldsNameOfRoleBinding = [7]string{
 	0: "id",
 	1: "role",
 	2: "subject",
 	3: "target",
 	4: "revision",
 	5: "createdAt",
+	6: "state",
 }
 
 // Decode decodes RoleBinding from json.
@@ -4512,6 +4517,16 @@ func (s *RoleBinding) Decode(d *jx.Decoder) error {
 			}(); err != nil {
 				return errors.Wrap(err, "decode field \"createdAt\"")
 			}
+		case "state":
+			requiredBitSet[0] |= 1 << 6
+			if err := func() error {
+				if err := s.State.Decode(d); err != nil {
+					return err
+				}
+				return nil
+			}(); err != nil {
+				return errors.Wrap(err, "decode field \"state\"")
+			}
 		default:
 			return d.Skip()
 		}
@@ -4522,7 +4537,7 @@ func (s *RoleBinding) Decode(d *jx.Decoder) error {
 	// Validate required fields.
 	var failures []validate.FieldError
 	for i, mask := range [1]uint8{
-		0b00110111,
+		0b01110111,
 	} {
 		if result := (requiredBitSet[i] & mask) ^ mask; result != 0 {
 			// Mask only required fields and check equality to mask using XOR.
@@ -4687,6 +4702,46 @@ func (s *RoleBindingList) MarshalJSON() ([]byte, error) {
 
 // UnmarshalJSON implements stdjson.Unmarshaler.
 func (s *RoleBindingList) UnmarshalJSON(data []byte) error {
+	d := jx.DecodeBytes(data)
+	return s.Decode(d)
+}
+
+// Encode encodes RoleBindingState as json.
+func (s RoleBindingState) Encode(e *jx.Encoder) {
+	e.Str(string(s))
+}
+
+// Decode decodes RoleBindingState from json.
+func (s *RoleBindingState) Decode(d *jx.Decoder) error {
+	if s == nil {
+		return errors.New("invalid: unable to decode RoleBindingState to nil")
+	}
+	v, err := d.StrBytes()
+	if err != nil {
+		return err
+	}
+	// Try to use constant string.
+	switch RoleBindingState(v) {
+	case RoleBindingStatePending:
+		*s = RoleBindingStatePending
+	case RoleBindingStateActive:
+		*s = RoleBindingStateActive
+	default:
+		*s = RoleBindingState(v)
+	}
+
+	return nil
+}
+
+// MarshalJSON implements stdjson.Marshaler.
+func (s RoleBindingState) MarshalJSON() ([]byte, error) {
+	e := jx.Encoder{}
+	s.Encode(&e)
+	return e.Bytes(), nil
+}
+
+// UnmarshalJSON implements stdjson.Unmarshaler.
+func (s *RoleBindingState) UnmarshalJSON(data []byte) error {
 	d := jx.DecodeBytes(data)
 	return s.Decode(d)
 }

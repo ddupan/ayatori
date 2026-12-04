@@ -550,7 +550,7 @@ components:
 
     RoleBinding:
       type: object
-      required: [id, role, subject, revision, createdAt]
+      required: [id, role, subject, revision, createdAt, state]
       properties:
         id:
           type: string
@@ -566,6 +566,13 @@ components:
         createdAt:
           type: string
           format: date-time
+        state:
+          description: |
+            Active 表示绑定已在授权引擎中生效；Pending 表示还没有，此时它授予的权限可能尚未生效。授权是最终一致的，
+            创建后等到 Active 再使用权限。控制面重启后，已生效的绑定在投射完成全量比对前也报告 Pending。删除立即从
+            记录中移除，权限收回的进度不在这里反映。
+          type: string
+          enum: [Pending, Active]
 
     AuditRecordList:
       type: object
