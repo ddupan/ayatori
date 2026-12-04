@@ -12,6 +12,7 @@ import (
 	api "go.ddupan.top/ayatori/api/controlplane"
 	"go.ddupan.top/ayatori/internal/controlplane/authn/authntest"
 	"go.ddupan.top/ayatori/internal/controlplane/broker"
+	"go.ddupan.top/ayatori/internal/controlplane/resource"
 )
 
 const (
@@ -41,7 +42,7 @@ func removeLB(t *testing.T, c *testServer, name string) {
 	if err != nil {
 		t.Fatal("delete:", err)
 	}
-	if err := c.resources.RemoveLoadBalancer(t.Context(), team, name, lb.Metadata.UID); err != nil {
+	if err := c.resources.RemoveLoadBalancer(resource.ControlPlane(t.Context(), "removeLoadBalancer", team), team, name, lb.Metadata.UID); err != nil {
 		t.Fatal("remove:", err)
 	}
 }
@@ -190,13 +191,21 @@ func TestRolesGrantTheirOperations(t *testing.T) {
 				removeLB(t, c, "doomed")
 				return err
 			}
-			if err := c.resources.RemoveLoadBalancer(ctx, team, "doomed", doomed.Metadata.UID); err != nil {
+			if err := c.resources.RemoveLoadBalancer(resource.ControlPlane(ctx, "removeLoadBalancer", team), team, "doomed", doomed.Metadata.UID); err != nil {
 				t.Fatal("remove:", err)
 			}
 			return nil
 		}},
 		{opListBackends, func(u *testServer) error {
 			_, err := u.ListBackends(ctx, api.ListBackendsParams{Project: team})
+			return err
+		}},
+		{"read project audit log", func(u *testServer) error {
+			_, err := u.ListProjectAuditRecords(ctx, api.ListProjectAuditRecordsParams{Project: team})
+			return err
+		}},
+		{"read platform audit log", func(u *testServer) error {
+			_, err := u.ListPlatformAuditRecords(ctx, api.ListPlatformAuditRecordsParams{})
 			return err
 		}},
 		{"create backend", func(u *testServer) error {
@@ -211,7 +220,7 @@ func TestRolesGrantTheirOperations(t *testing.T) {
 	}
 	view := []string{"get project", opListLBs, opGetLB, opListBackends}
 	edit := append(slices.Clone(view), "create load balancer", "replace load balancer", "create backend")
-	projectAdmin := append(slices.Clone(edit), "delete load balancer", "list project bindings")
+	projectAdmin := append(slices.Clone(edit), "delete load balancer", "list project bindings", "read project audit log")
 	all := make([]string, 0, len(operations))
 	for _, op := range operations {
 		all = append(all, op.name)

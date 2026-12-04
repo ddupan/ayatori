@@ -90,10 +90,24 @@ type Handler interface {
 	//
 	// GET /v1/projects/{project}/loadbalancers
 	ListLoadBalancers(ctx context.Context, params ListLoadBalancersParams) (*LoadBalancerList, error)
+	// ListPlatformAuditRecords implements listPlatformAuditRecords operation.
+	//
+	// 平台范围（项目本身的创建、读取与删除，平台的角色绑定）的审计记录，最新的在前。记录成功的写入、通过授权但失败的写入与授权拒绝；不记录成功的读取与未认证的
+	// 请求。要求平台 admin。.
+	//
+	// GET /v1/platform/auditlog
+	ListPlatformAuditRecords(ctx context.Context, params ListPlatformAuditRecordsParams) (*AuditRecordList, error)
 	// ListPlatformRoleBindings implements listPlatformRoleBindings operation.
 	//
 	// GET /v1/platform/rolebindings
 	ListPlatformRoleBindings(ctx context.Context) (*RoleBindingList, error)
+	// ListProjectAuditRecords implements listProjectAuditRecords operation.
+	//
+	// 项目中的审计记录，最新的在前。记录成功的写入、通过授权但失败的写入与授权拒绝；不记录成功的读取与未认证的
+	// 请求。要求项目 admin；项目删除后平台 admin 仍可读取。.
+	//
+	// GET /v1/projects/{project}/auditlog
+	ListProjectAuditRecords(ctx context.Context, params ListProjectAuditRecordsParams) (*AuditRecordList, error)
 	// ListProjectRoleBindings implements listProjectRoleBindings operation.
 	//
 	// GET /v1/projects/{project}/rolebindings

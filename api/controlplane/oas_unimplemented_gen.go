@@ -146,10 +146,30 @@ func (UnimplementedHandler) ListLoadBalancers(ctx context.Context, params ListLo
 	return r, ht.ErrNotImplemented
 }
 
+// ListPlatformAuditRecords implements listPlatformAuditRecords operation.
+//
+// 平台范围（项目本身的创建、读取与删除，平台的角色绑定）的审计记录，最新的在前。记录成功的写入、通过授权但失败的写入与授权拒绝；不记录成功的读取与未认证的
+// 请求。要求平台 admin。.
+//
+// GET /v1/platform/auditlog
+func (UnimplementedHandler) ListPlatformAuditRecords(ctx context.Context, params ListPlatformAuditRecordsParams) (r *AuditRecordList, _ error) {
+	return r, ht.ErrNotImplemented
+}
+
 // ListPlatformRoleBindings implements listPlatformRoleBindings operation.
 //
 // GET /v1/platform/rolebindings
 func (UnimplementedHandler) ListPlatformRoleBindings(ctx context.Context) (r *RoleBindingList, _ error) {
+	return r, ht.ErrNotImplemented
+}
+
+// ListProjectAuditRecords implements listProjectAuditRecords operation.
+//
+// 项目中的审计记录，最新的在前。记录成功的写入、通过授权但失败的写入与授权拒绝；不记录成功的读取与未认证的
+// 请求。要求项目 admin；项目删除后平台 admin 仍可读取。.
+//
+// GET /v1/projects/{project}/auditlog
+func (UnimplementedHandler) ListProjectAuditRecords(ctx context.Context, params ListProjectAuditRecordsParams) (r *AuditRecordList, _ error) {
 	return r, ht.ErrNotImplemented
 }
 

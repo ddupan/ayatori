@@ -221,7 +221,7 @@ func (s *Store) CreateRoleBinding(ctx context.Context, scope Scope, role, subjec
 		return RoleBinding{}, err
 	}
 	var b RoleBinding
-	_, err := s.db.Write(ctx, func(tx *store.Tx) error {
+	err := s.write(ctx, func(tx *store.Tx) error {
 		if err := scope.exists(ctx, tx, true); err != nil {
 			return err
 		}
@@ -284,7 +284,7 @@ func (s *Store) ListRoleBindings(ctx context.Context, scope Scope) ([]RoleBindin
 
 // DeleteRoleBinding 删除 scope 范围内的绑定；对象删除中同样允许，收回权限不必等对象删完。
 func (s *Store) DeleteRoleBinding(ctx context.Context, scope Scope, id uuid.UUID) error {
-	_, err := s.db.Write(ctx, func(tx *store.Tx) error {
+	err := s.write(ctx, func(tx *store.Tx) error {
 		if err := scope.exists(ctx, tx, false); err != nil {
 			return err
 		}

@@ -37,7 +37,7 @@ func New(resources *resource.Store, changes *broker.Broker, options Options) (ht
 	if options.Logger == nil {
 		options.Logger = slog.Default()
 	}
-	authorizer, err := newAuthorizer(options.Authorizer, options.Admins, options.Logger)
+	authorizer, err := newAuthorizer(options.Authorizer, resources, options.Admins, options.Logger)
 	if err != nil {
 		return nil, err
 	}
@@ -67,32 +67,13 @@ func ifMatch(header api.OptString) (*store.Revision, error) {
 }
 
 func (h *handler) NewError(ctx context.Context, err error) *api.ProblemStatusCode {
-	status := http.StatusInternalServerError
-	var invalid *resource.InvalidError
+	status := statusOf(err)
 	var unauthenticated *ogenerrors.SecurityError
 	switch {
-	case errors.Is(err, authn.ErrIssuerUnavailable):
-		status = http.StatusServiceUnavailable
+	case status == http.StatusServiceUnavailable:
 		h.logger.ErrorContext(ctx, "cannot verify bearer token", "error", err)
 	case errors.As(err, &unauthenticated):
-		status = http.StatusUnauthorized
 		h.logger.InfoContext(ctx, "authentication failed", "error", err)
-	case errors.Is(err, errForbidden):
-		status = http.StatusForbidden
-	case errors.As(err, &invalid):
-		status = http.StatusUnprocessableEntity
-	case errors.Is(err, resource.ErrNotFound):
-		status = http.StatusNotFound
-	case errors.Is(err, resource.ErrPreconditionFailed):
-		status = http.StatusPreconditionFailed
-	case errors.Is(err, resource.ErrAlreadyExists), errors.Is(err, resource.ErrProjectNotEmpty),
-		errors.Is(err, resource.ErrDeleting), errors.Is(err, resource.ErrAddressInUse),
-		errors.Is(err, resource.ErrPoolExhausted):
-		status = http.StatusConflict
-	case errors.Is(err, broker.ErrRevisionTooOld):
-		status = http.StatusGone
-	case errors.Is(err, errBadRevision), isDecodeError(err):
-		status = http.StatusBadRequest
 	}
 	detail := err.Error()
 	if status == http.StatusInternalServerError {
@@ -104,6 +85,35 @@ func (h *handler) NewError(ctx context.Context, err error) *api.ProblemStatusCod
 		Status: status,
 		Detail: api.NewOptString(detail),
 	}}
+}
+
+// statusOf 是错误对应的 HTTP 状态码。
+func statusOf(err error) int {
+	var invalid *resource.InvalidError
+	var unauthenticated *ogenerrors.SecurityError
+	switch {
+	case errors.Is(err, authn.ErrIssuerUnavailable):
+		return http.StatusServiceUnavailable
+	case errors.As(err, &unauthenticated):
+		return http.StatusUnauthorized
+	case errors.Is(err, errForbidden):
+		return http.StatusForbidden
+	case errors.As(err, &invalid):
+		return http.StatusUnprocessableEntity
+	case errors.Is(err, resource.ErrNotFound):
+		return http.StatusNotFound
+	case errors.Is(err, resource.ErrPreconditionFailed):
+		return http.StatusPreconditionFailed
+	case errors.Is(err, resource.ErrAlreadyExists), errors.Is(err, resource.ErrProjectNotEmpty),
+		errors.Is(err, resource.ErrDeleting), errors.Is(err, resource.ErrAddressInUse),
+		errors.Is(err, resource.ErrPoolExhausted):
+		return http.StatusConflict
+	case errors.Is(err, broker.ErrRevisionTooOld):
+		return http.StatusGone
+	case errors.Is(err, errBadRevision), errors.Is(err, errBadPageToken), isDecodeError(err):
+		return http.StatusBadRequest
+	}
+	return http.StatusInternalServerError
 }
 
 func isDecodeError(err error) bool {

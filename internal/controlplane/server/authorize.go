@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net/http"
 	"slices"
 	"strings"
 
@@ -31,10 +32,12 @@ type Authorizer interface {
 var errForbidden = errors.New("permission denied")
 
 // rule 是操作要求的权限：调用方在 scope 上有 relation。filtered 的操作按对象过滤结果，由 handler 授权。
+// written 是写操作成功时的 HTTP 状态码（与契约一致，见单元测试），读操作为 0：写入与失败的写入都被审计。
 type rule struct {
 	relation string
 	scope    func(middleware.Parameters) (resource.Scope, error)
 	filtered bool
+	written  int
 }
 
 const (
@@ -43,6 +46,7 @@ const (
 	canReadBackends       = "can_read_backends"
 	canWriteBackends      = "can_write_backends"
 	canManageRoleBindings = "can_manage_role_bindings"
+	canReadAudit          = "can_read_audit"
 	// granted 是对象上只来自对象级绑定的可见性（model.fga）。
 	granted = "granted"
 )
@@ -50,32 +54,41 @@ const (
 // rules 覆盖全部操作；没有规则的操作被拒绝（500），不会默认放行。
 var rules = map[api.OperationName]rule{
 	api.ListProjectsOperation:  {filtered: true},
-	api.CreateProjectOperation: {relation: "can_create_project", scope: platform},
+	api.CreateProjectOperation: {relation: "can_create_project", scope: platform, written: created},
 	api.GetProjectOperation:    {relation: canGet, scope: project},
-	api.DeleteProjectOperation: {relation: "can_delete", scope: project},
+	api.DeleteProjectOperation: {relation: "can_delete", scope: project, written: deleted},
 
 	api.ListPlatformRoleBindingsOperation:  {relation: canManageRoleBindings, scope: platform},
-	api.CreatePlatformRoleBindingOperation: {relation: canManageRoleBindings, scope: platform},
+	api.CreatePlatformRoleBindingOperation: {relation: canManageRoleBindings, scope: platform, written: created},
 	api.GetPlatformRoleBindingOperation:    {relation: canManageRoleBindings, scope: platform},
-	api.DeletePlatformRoleBindingOperation: {relation: canManageRoleBindings, scope: platform},
+	api.DeletePlatformRoleBindingOperation: {relation: canManageRoleBindings, scope: platform, written: deleted},
 	api.ListProjectRoleBindingsOperation:   {relation: canManageRoleBindings, scope: project},
-	api.CreateProjectRoleBindingOperation:  {relation: canManageRoleBindings, scope: project},
+	api.CreateProjectRoleBindingOperation:  {relation: canManageRoleBindings, scope: project, written: created},
 	api.GetProjectRoleBindingOperation:     {relation: canManageRoleBindings, scope: project},
-	api.DeleteProjectRoleBindingOperation:  {relation: canManageRoleBindings, scope: project},
+	api.DeleteProjectRoleBindingOperation:  {relation: canManageRoleBindings, scope: project, written: deleted},
+
+	api.ListPlatformAuditRecordsOperation: {relation: canReadAudit, scope: platform},
+	api.ListProjectAuditRecordsOperation:  {relation: canReadAudit, scope: project},
 
 	api.ListBackendsOperation:   {relation: canReadBackends, scope: project},
 	api.GetBackendOperation:     {relation: canReadBackends, scope: project},
-	api.CreateBackendOperation:  {relation: canWriteBackends, scope: project},
-	api.ReplaceBackendOperation: {relation: canWriteBackends, scope: project},
-	api.DeleteBackendOperation:  {relation: canWriteBackends, scope: project},
+	api.CreateBackendOperation:  {relation: canWriteBackends, scope: project, written: created},
+	api.ReplaceBackendOperation: {relation: canWriteBackends, scope: project, written: replaced},
+	api.DeleteBackendOperation:  {relation: canWriteBackends, scope: project, written: deleted},
 
 	api.ListLoadBalancersOperation:   {filtered: true},
 	api.WatchLoadBalancersOperation:  {filtered: true},
-	api.CreateLoadBalancerOperation:  {relation: "can_create_loadbalancer", scope: project},
+	api.CreateLoadBalancerOperation:  {relation: "can_create_loadbalancer", scope: project, written: created},
 	api.GetLoadBalancerOperation:     {relation: canGet, scope: loadBalancer},
-	api.ReplaceLoadBalancerOperation: {relation: "can_update", scope: loadBalancer},
-	api.DeleteLoadBalancerOperation:  {relation: "can_delete", scope: loadBalancer},
+	api.ReplaceLoadBalancerOperation: {relation: "can_update", scope: loadBalancer, written: replaced},
+	api.DeleteLoadBalancerOperation:  {relation: "can_delete", scope: loadBalancer, written: http.StatusAccepted},
 }
+
+const (
+	created  = http.StatusCreated
+	replaced = http.StatusOK
+	deleted  = http.StatusNoContent
+)
 
 func platform(middleware.Parameters) (resource.Scope, error) { return resource.PlatformScope(), nil }
 
@@ -122,14 +135,15 @@ func (s security) HandleBearer(ctx context.Context, _ api.OperationName, t api.B
 }
 
 type authorizer struct {
-	engine Authorizer
+	engine    Authorizer
+	resources *resource.Store
 	// admins 是始终拥有全部权限的主体（引擎中的写法），不经授权引擎：投射停住或引擎出错时仍能修复。
 	admins []string
 	logger *slog.Logger
 }
 
-func newAuthorizer(engine Authorizer, admins []string, logger *slog.Logger) (*authorizer, error) {
-	a := &authorizer{engine: engine, logger: logger}
+func newAuthorizer(engine Authorizer, resources *resource.Store, admins []string, logger *slog.Logger) (*authorizer, error) {
+	a := &authorizer{engine: engine, resources: resources, logger: logger}
 	for _, s := range admins {
 		user, err := projection.Subject(s)
 		if err != nil {
@@ -152,43 +166,87 @@ func (a *authorizer) middleware(req middleware.Request, next middleware.Next) (m
 	if !ok {
 		return middleware.Response{}, fmt.Errorf("no authorization rule for operation %s", req.OperationName)
 	}
+	p, err := principal(req.Context)
+	if err != nil {
+		return middleware.Response{}, err
+	}
+	audit := newAudit(req, p, r.written)
+	req.SetContext(resource.WithAudit(req.Context, audit))
 	if !r.filtered {
 		scope, err := r.scope(req.Params)
 		if err != nil {
 			return middleware.Response{}, err
 		}
 		if err := a.authorize(req.Context, r.relation, scope); err != nil {
+			a.audit(req.Context, audit, err, false)
 			return middleware.Response{}, err
 		}
 	}
-	return next(req)
+	resp, err := next(req)
+	if err != nil {
+		a.audit(req.Context, audit, err, r.written != 0)
+	}
+	return resp, err
+}
+
+// audit 记录没有提交写入的请求：授权拒绝（包括 handler 中按对象的拒绝），以及通过授权但失败的写入。提交的写入
+// 已在写事务中记录。记录失败不改变响应：拒绝仍是拒绝，失败的写入也没有改变任何状态。
+func (a *authorizer) audit(ctx context.Context, audit *resource.Audit, err error, written bool) {
+	var recordErr error
+	switch {
+	case errors.Is(err, errForbidden):
+		recordErr = a.resources.RecordAudit(ctx, audit, resource.Denied, http.StatusForbidden)
+	case written:
+		recordErr = a.resources.RecordAudit(ctx, audit, resource.Allowed, statusOf(err))
+	default:
+		return
+	}
+	if recordErr != nil {
+		a.logger.ErrorContext(ctx, "cannot record audit", "operation", audit.Operation, "subject", audit.Subject, "error", recordErr)
+	}
 }
 
 // authorize 在读取任何数据之前检查：没有权限时不论对象是否存在都拒绝。
 func (a *authorizer) authorize(ctx context.Context, relation string, scope resource.Scope) error {
-	ok, err := a.allowed(ctx, relation, scope)
+	grant, err := a.grant(ctx, relation, scope)
 	if err != nil {
 		return err
 	}
-	if !ok {
+	if grant == "" {
 		return a.deny(ctx, relation, scope.String())
+	}
+	if audit, ok := resource.AuditFrom(ctx); ok {
+		audit.GrantedBy, audit.Permission = grant, relation
 	}
 	return nil
 }
 
 func (a *authorizer) allowed(ctx context.Context, relation string, scope resource.Scope) (bool, error) {
+	grant, err := a.grant(ctx, relation, scope)
+	return grant != "", err
+}
+
+// grant 是允许的依据，没有权限时为空。
+func (a *authorizer) grant(ctx context.Context, relation string, scope resource.Scope) (resource.Grant, error) {
 	p, err := principal(ctx)
 	if err != nil {
-		return false, err
+		return "", err
 	}
 	if a.admin(p) {
-		return true, nil
+		return resource.GrantedByDeploymentAdmin, nil
 	}
-	return a.engine.Check(ctx, p, relation, scope.String(), projection.Structure(scope))
+	ok, err := a.engine.Check(ctx, p, relation, scope.String(), projection.Structure(scope))
+	if !ok || err != nil {
+		return "", err
+	}
+	return resource.GrantedByRoleBinding, nil
 }
 
 func (a *authorizer) deny(ctx context.Context, relation, object string) error {
 	p, _ := principal(ctx)
+	if audit, ok := resource.AuditFrom(ctx); ok {
+		audit.Permission = relation
+	}
 	a.logger.InfoContext(ctx, "permission denied", "subject", p.Subject, "relation", relation, "object", object)
 	return fmt.Errorf("%w: %s lacks %s on %s", errForbidden, p.Subject, relation, object)
 }

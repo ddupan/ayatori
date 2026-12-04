@@ -98,6 +98,9 @@ func (tx *Tx) Revision() Revision { return tx.revision }
 
 func (tx *Tx) Record(change Change) { tx.changes = append(tx.changes, change) }
 
+// Changes 是本事务到目前为止记录的变更。
+func (tx *Tx) Changes() []Change { return tx.changes }
+
 // Write 在一个事务中执行 fn。fn 返回错误则回滚，不产生变更，也不占用 revision。
 func (db *DB) Write(ctx context.Context, fn func(*Tx) error) (Revision, error) {
 	var revision Revision
@@ -129,6 +132,11 @@ func (db *DB) Write(ctx context.Context, fn func(*Tx) error) (Revision, error) {
 		return 0, err
 	}
 	return revision, nil
+}
+
+// Unversioned 在一个事务中读写不属于资源的记录（如审计）：不占用 revision，不产生变更。
+func (db *DB) Unversioned(ctx context.Context, fn func(pgx.Tx) error) error {
+	return pgx.BeginFunc(ctx, db.pool, fn)
 }
 
 // Read 在只读的一致快照中执行 fn，并给出该快照对应的 revision：快照中可见的恰好是 revision 及之前

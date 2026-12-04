@@ -64,6 +64,28 @@ paths:
           $ref: "#/components/responses/Problem"
         "204":
           description: 已删除。
+  /v1/platform/auditlog:
+    get:
+      operationId: listPlatformAuditRecords
+      description: |
+        平台范围（项目本身的创建、读取与删除，平台的角色绑定）的审计记录，最新的在前。记录成功的写入、通过授权但失败的写入与授权拒绝；不记录成功的读取与未认证的
+        请求。要求平台 admin。
+      parameters:
+        - $ref: "#/components/parameters/AuditSubject"
+        - $ref: "#/components/parameters/AuditTarget"
+        - $ref: "#/components/parameters/Since"
+        - $ref: "#/components/parameters/Until"
+        - $ref: "#/components/parameters/PageSize"
+        - $ref: "#/components/parameters/PageToken"
+      responses:
+        default:
+          $ref: "#/components/responses/Problem"
+        "200":
+          description: 一页审计记录。
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AuditRecordList"
   /v1/projects:
     get:
       operationId: listProjects
@@ -179,6 +201,30 @@ paths:
           $ref: "#/components/responses/Problem"
         "204":
           description: 已删除。
+  /v1/projects/{project}/auditlog:
+    parameters:
+      - $ref: "#/components/parameters/Project"
+    get:
+      operationId: listProjectAuditRecords
+      description: |
+        项目中的审计记录，最新的在前。记录成功的写入、通过授权但失败的写入与授权拒绝；不记录成功的读取与未认证的
+        请求。要求项目 admin；项目删除后平台 admin 仍可读取。
+      parameters:
+        - $ref: "#/components/parameters/AuditSubject"
+        - $ref: "#/components/parameters/AuditTarget"
+        - $ref: "#/components/parameters/Since"
+        - $ref: "#/components/parameters/Until"
+        - $ref: "#/components/parameters/PageSize"
+        - $ref: "#/components/parameters/PageToken"
+      responses:
+        default:
+          $ref: "#/components/responses/Problem"
+        "200":
+          description: 一页审计记录。
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AuditRecordList"
   /v1/projects/{project}/backends:
     parameters:
       - $ref: "#/components/parameters/Project"
@@ -378,6 +424,49 @@ components:
       scheme: bearer
       bearerFormat: JWT
   parameters:
+    AuditSubject:
+      name: subject
+      in: query
+      description: 只列出该主体的记录，写法同角色绑定的主体，例如 user:<sub>。
+      schema:
+        type: string
+        maxLength: 512
+    AuditTarget:
+      name: target
+      in: query
+      description: 只列出请求指向该对象、或写入了该对象的记录，写作 <collection>/<name>，例如 loadbalancers/web。
+      schema:
+        type: string
+        maxLength: 128
+    Since:
+      name: since
+      in: query
+      description: 只列出不早于该时刻的记录。
+      schema:
+        type: string
+        format: date-time
+        x-ogen-time-format: "2006-01-02T15:04:05.999999999Z07:00"
+    Until:
+      name: until
+      in: query
+      description: 只列出早于该时刻的记录。
+      schema:
+        type: string
+        format: date-time
+        x-ogen-time-format: "2006-01-02T15:04:05.999999999Z07:00"
+    PageSize:
+      name: pageSize
+      in: query
+      description: 每页的最大条数，默认 100，超过 1000 按 1000（AIP-158）。
+      schema:
+        type: integer
+        minimum: 1
+    PageToken:
+      name: pageToken
+      in: query
+      description: 上一页的 nextPageToken；其余查询参数须与上一页相同。
+      schema:
+        type: string
     Project:
       name: project
       in: path
@@ -477,6 +566,78 @@ components:
         createdAt:
           type: string
           format: date-time
+
+    AuditRecordList:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/AuditRecord"
+        nextPageToken:
+          description: 还有更早的记录时出现，作为下一页的 pageToken。
+          type: string
+
+    AuditRecord:
+      type: object
+      required: [id, time, subject, operation, target, decision]
+      properties:
+        id:
+          description: 不透明。
+          type: string
+        time:
+          type: string
+          format: date-time
+          x-ogen-time-format: "2006-01-02T15:04:05.999999999Z07:00"
+        subject:
+          description: 调用方，写法同角色绑定的主体；控制面自己的写入（如 LoadBalancer 的 status）为 system:control-plane。
+          type: string
+        groups:
+          description: 调用方 token 中的组。
+          type: array
+          items:
+            type: string
+        operation:
+          description: 契约中的 operationId，或控制面内部写入的名称（如 updateLoadBalancerStatus）。
+          type: string
+        target:
+          description: 请求指向的对象或集合，写作范围内的路径，例如 loadbalancers/web、rolebindings、projects/web。
+          type: string
+        decision:
+          type: string
+          enum: [allowed, denied]
+        grantedBy:
+          description: 允许的依据：部署方声明的管理员，或角色绑定。控制面自己的写入没有。
+          type: string
+          enum: [deploymentAdmin, roleBinding]
+        permission:
+          description: 检查的权限，例如 can_delete。
+          type: string
+        status:
+          description: 响应的 HTTP 状态码；控制面自己的写入没有。
+          type: integer
+        revision:
+          description: 写入提交时的 revision。
+          type: string
+        changes:
+          description: 写入的对象；删除时是删除前的最后状态。
+          type: array
+          items:
+            $ref: "#/components/schemas/AuditChange"
+
+    AuditChange:
+      type: object
+      required: [kind, type, object]
+      properties:
+        kind:
+          type: string
+        type:
+          type: string
+          enum: [ADDED, MODIFIED, DELETED]
+        object:
+          type: object
+          additionalProperties: true
 
     RoleBindingList:
       type: object

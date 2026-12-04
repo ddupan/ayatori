@@ -77,7 +77,8 @@ func (r *Reconciler) Reconcile(ctx context.Context, key string) (time.Duration, 
 		if !lb.HostsReleased() || !lb.RecordReleased() {
 			return r.options.Retry, nil
 		}
-		return 0, r.resources.RemoveLoadBalancer(ctx, project, name, object.Meta.UID)
+		return 0, r.resources.RemoveLoadBalancer(resource.ControlPlane(ctx, "removeLoadBalancer", project),
+			project, name, object.Meta.UID)
 	}
 
 	status := resource.LoadBalancerStatus{}
@@ -85,7 +86,8 @@ func (r *Reconciler) Reconcile(ctx context.Context, key string) (time.Duration, 
 	if published {
 		status.Hostname = lb.Hostname(r.options.Zone)
 	}
-	err = r.resources.UpdateLoadBalancerStatus(ctx, project, name, object.Meta.Revision, status)
+	err = r.resources.UpdateLoadBalancerStatus(resource.ControlPlane(ctx, "updateLoadBalancerStatus", project),
+		project, name, object.Meta.Revision, status)
 	if errors.Is(err, resource.ErrPreconditionFailed) || errors.Is(err, resource.ErrNotFound) {
 		// 对象在本轮观察之后被改过，它的变更事件会再次触发收敛。
 		return 0, nil

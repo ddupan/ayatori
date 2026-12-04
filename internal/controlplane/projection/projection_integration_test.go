@@ -214,20 +214,25 @@ func (w *world) wantTuples(t *testing.T, want ...authz.Tuple) {
 	}
 }
 
+// writing 是测试直接写入资源时的审计上下文。
+func writing(t *testing.T) context.Context {
+	return resource.ControlPlane(t.Context(), "test", "")
+}
+
 func (w *world) setUp(t *testing.T) {
 	t.Helper()
-	if _, err := w.resources.CreateProject(t.Context(), team); err != nil {
+	if _, err := w.resources.CreateProject(writing(t), team); err != nil {
 		t.Fatal(err)
 	}
 	spec := resource.LoadBalancerSpec{Ports: []resource.Port{{Port: 80, Backend: web, IdleTimeout: time.Minute}}}
-	if _, err := w.resources.CreateLoadBalancer(t.Context(), team, web, spec); err != nil {
+	if _, err := w.resources.CreateLoadBalancer(writing(t), team, web, spec); err != nil {
 		t.Fatal(err)
 	}
 }
 
 func (w *world) bind(t *testing.T, scope resource.Scope, role, subject string) resource.RoleBinding {
 	t.Helper()
-	b, err := w.resources.CreateRoleBinding(t.Context(), scope, role, subject)
+	b, err := w.resources.CreateRoleBinding(writing(t), scope, role, subject)
 	if err != nil {
 		t.Fatalf("bind %s to %s on %s: %v", role, subject, scope, err)
 	}
@@ -236,18 +241,18 @@ func (w *world) bind(t *testing.T, scope resource.Scope, role, subject string) r
 
 func (w *world) unbind(t *testing.T, b resource.RoleBinding) {
 	t.Helper()
-	if err := w.resources.DeleteRoleBinding(t.Context(), b.Scope(), b.ID); err != nil {
+	if err := w.resources.DeleteRoleBinding(writing(t), b.Scope(), b.ID); err != nil {
 		t.Fatal(err)
 	}
 }
 
 func (w *world) removeLB(t *testing.T) {
 	t.Helper()
-	lb, err := w.resources.DeleteLoadBalancer(t.Context(), team, web, nil)
+	lb, err := w.resources.DeleteLoadBalancer(writing(t), team, web, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := w.resources.RemoveLoadBalancer(t.Context(), team, web, lb.Meta.UID); err != nil {
+	if err := w.resources.RemoveLoadBalancer(writing(t), team, web, lb.Meta.UID); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -331,7 +336,7 @@ func TestRemovingObjectsWithdrawsTheirTuples(t *testing.T) {
 	w.caughtUp(t, p)
 	w.wantTuples(t, teamTuple, authz.Tuple{User: ops + "#member", Relation: grantEdit, Object: teamObject})
 
-	if err := w.resources.DeleteProject(t.Context(), team, nil); err != nil {
+	if err := w.resources.DeleteProject(writing(t), team, nil); err != nil {
 		t.Fatal(err)
 	}
 	w.caughtUp(t, p)
