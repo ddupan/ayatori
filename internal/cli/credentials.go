@@ -4,50 +4,60 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"os"
 
 	"k8s.io/client-go/rest"
 
 	"go.ddupan.top/ayatori/internal/ayatoriclient"
+	"go.ddupan.top/ayatori/sdk"
 )
 
-// 认证方法。它们是平级的：profile 不指定时按 Token 的顺序选用（ADR-0027）。
-const (
-	AuthOIDC   = "oidc"
-	AuthSPIFFE = "spiffe"
-)
+// Store 是 CLI 的配置目录（sdk.Store），加上 ADR-0029 迁移完成前连接 kube-apiserver 的凭据与 rest.Config。
+type Store struct{ sdk.Store }
 
-// AuthMethods 是 `config add --auth` 可以指定的方法。
-var AuthMethods = []string{AuthOIDC, AuthSPIFFE}
+// DefaultStore 是 ~/.ayatori。
+func DefaultStore() (Store, error) {
+	s, err := sdk.DefaultStore()
+	return Store{s}, err
+}
+
+// Environment 是 profile 中 kube-apiserver 的连接信息。
+func Environment(p sdk.Profile) ayatoriclient.Profile {
+	return ayatoriclient.Profile{Server: p.Server, CertificateAuthority: p.CertificateAuthority, Issuer: p.Issuer, ClientID: p.ClientID}
+}
+
+// NewProfile 是 `ayatori config add` 写入的 profile：发现得到的环境与固定的认证方法。
+func NewProfile(e ayatoriclient.Profile, auth string) sdk.Profile {
+	return sdk.Profile{Server: e.Server, CertificateAuthority: e.CertificateAuthority, Issuer: e.Issuer, ClientID: e.ClientID, Auth: auth}
+}
 
 // Token 返回连接 apiserver 用的 bearer token。profile 指定了方法就只用它；否则依次：
 //  1. 已保存的登录（人显式 `ayatori login`，优先于机器的环境身份；过期时报错而不换身份）；
 //  2. 机器身份（ayatoriclient.MachineToken）。
 //
 // audience 都是环境的 audience（发现信息里的 clientID），apiserver 对每个 issuer 只认它。
-func (s Store) Token(ctx context.Context, name string, p Profile) (string, error) {
+func (s Store) Token(ctx context.Context, name string, p sdk.Profile) (string, error) {
 	switch p.Auth {
-	case AuthOIDC:
+	case sdk.AuthOIDC:
 		return s.IDToken(ctx, name, p)
-	case AuthSPIFFE:
-		return ayatoriclient.SPIFFEToken(ctx, p.Profile)
+	case sdk.AuthSPIFFE:
+		return ayatoriclient.SPIFFEToken(ctx, Environment(p))
 	case "":
 	default:
 		return "", fmt.Errorf("environment %s: unknown auth method %q", name, p.Auth)
 	}
-	if _, err := os.Stat(s.tokenPath(name)); err == nil {
+	if s.LoggedIn(name) {
 		return s.IDToken(ctx, name, p)
 	}
-	token, err := ayatoriclient.MachineToken(ctx, p.Profile)
+	token, err := ayatoriclient.MachineToken(ctx, Environment(p))
 	if errors.Is(err, ayatoriclient.ErrNoMachineIdentity) {
-		return "", fmt.Errorf("%w to %s: no saved login and no machine identity; run `ayatori login`", ErrNotLoggedIn, name)
+		return "", fmt.Errorf("%w to %s: no saved login and no machine identity; run `ayatori login`", sdk.ErrNotLoggedIn, name)
 	}
 	return token, err
 }
 
 // RESTConfig 以 Token 选出的凭据连接 profile 的 apiserver。
-func (s Store) RESTConfig(ctx context.Context, name string, p Profile) (*rest.Config, error) {
-	return ayatoriclient.RESTConfig(ctx, p.Profile, func(ctx context.Context) (string, error) {
+func (s Store) RESTConfig(ctx context.Context, name string, p sdk.Profile) (*rest.Config, error) {
+	return ayatoriclient.RESTConfig(ctx, Environment(p), func(ctx context.Context) (string, error) {
 		return s.Token(ctx, name, p)
 	})
 }

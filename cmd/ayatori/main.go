@@ -23,6 +23,7 @@ import (
 
 	"go.ddupan.top/ayatori/internal/ayatoriclient"
 	"go.ddupan.top/ayatori/internal/cli"
+	"go.ddupan.top/ayatori/sdk"
 )
 
 // version 由发布构建以 -ldflags "-X main.version=<tag>" 写入；本地构建是 dev。
@@ -50,10 +51,10 @@ func root() *cobra.Command {
 	return cmd
 }
 
-func store() (cli.Store, cli.Config, error) {
+func store() (cli.Store, sdk.Config, error) {
 	s, err := cli.DefaultStore()
 	if err != nil {
-		return s, cli.Config{}, err
+		return s, sdk.Config{}, err
 	}
 	c, err := s.Load()
 	return s, c, err
@@ -73,8 +74,8 @@ func configCmd(profile *string) *cobra.Command {
 				return err
 			}
 			name := args[0]
-			if auth != "" && !slices.Contains(cli.AuthMethods, auth) {
-				return fmt.Errorf("--auth must be one of %s", strings.Join(cli.AuthMethods, ", "))
+			if auth != "" && !slices.Contains(sdk.AuthMethods, auth) {
+				return fmt.Errorf("--auth must be one of %s", strings.Join(sdk.AuthMethods, ", "))
 			}
 			if _, exists := c.Profiles[name]; exists {
 				return fmt.Errorf("environment %q exists; remove it first", name)
@@ -86,9 +87,9 @@ func configCmd(profile *string) *cobra.Command {
 				return err
 			}
 			if c.Profiles == nil {
-				c.Profiles = map[string]cli.Profile{}
+				c.Profiles = map[string]sdk.Profile{}
 			}
-			c.Profiles[name] = cli.Profile{Profile: p, Auth: auth}
+			c.Profiles[name] = cli.NewProfile(p, auth)
 			if c.Current == "" {
 				c.Current = name
 			}
@@ -96,7 +97,7 @@ func configCmd(profile *string) *cobra.Command {
 				return err
 			}
 			_, _ = fmt.Fprintf(cmd.OutOrStdout(), "Added %s (%s).\n", name, p.Server)
-			if auth != cli.AuthSPIFFE {
+			if auth != sdk.AuthSPIFFE {
 				_, _ = fmt.Fprintf(cmd.OutOrStdout(), "Run `ayatori login%s` to sign in, or use this machine's SPIFFE identity.\n",
 					profileFlag(c, name))
 			}
@@ -239,7 +240,7 @@ func confirmCA(cmd *cobra.Command, ca ayatoriclient.CA, expected string) error {
 	return nil
 }
 
-func profileFlag(c cli.Config, name string) string {
+func profileFlag(c sdk.Config, name string) string {
 	if c.Current == name {
 		return ""
 	}
@@ -261,10 +262,10 @@ func loginCmd(profile *string) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			if p.Auth == cli.AuthSPIFFE {
+			if p.Auth == sdk.AuthSPIFFE {
 				return fmt.Errorf("environment %s authenticates with this machine's SPIFFE identity; no login needed", name)
 			}
-			opts := cli.LoginOptions{Device: device, Out: cmd.ErrOrStderr(), Open: openBrowser}
+			opts := sdk.LoginOptions{Device: device, Out: cmd.ErrOrStderr(), Open: openBrowser}
 			if err := s.Login(cmd.Context(), name, p, opts); err != nil {
 				return err
 			}

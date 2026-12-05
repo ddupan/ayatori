@@ -33,6 +33,7 @@ import (
 
 	"go.ddupan.top/ayatori/internal/ayatoriclient"
 	"go.ddupan.top/ayatori/internal/ayatoriclient/ayatoriclienttest"
+	"go.ddupan.top/ayatori/sdk"
 )
 
 const clientID = "ayatori-test"
@@ -69,11 +70,13 @@ func TestLoginAgainstAPIServer(t *testing.T) {
 		}
 	})
 
-	var p Profile
+	var p sdk.Profile
 	t.Run("discovery pins the published CA after its fingerprint is confirmed", func(t *testing.T) {
 		var seen ayatoriclient.CA
 		var err error
-		p.Profile, err = ayatoriclient.Discover(ctx, server.url+"/", func(ca ayatoriclient.CA) error { seen = ca; return nil })
+		var discovered ayatoriclient.Profile
+		discovered, err = ayatoriclient.Discover(ctx, server.url+"/", func(ca ayatoriclient.CA) error { seen = ca; return nil })
+		p = NewProfile(discovered, "")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -85,10 +88,10 @@ func TestLoginAgainstAPIServer(t *testing.T) {
 		}
 	})
 
-	store := Store{Dir: t.TempDir()}
+	store := Store{sdk.Store{Dir: t.TempDir()}}
 	t.Run("device code login, then whoami as the OIDC user", func(t *testing.T) {
 		var out bytes.Buffer
-		if err := store.Login(ctx, "test", p, LoginOptions{Device: true, Out: &out}); err != nil {
+		if err := store.Login(ctx, "test", p, sdk.LoginOptions{Device: true, Out: &out}); err != nil {
 			t.Fatal(err)
 		}
 		if !strings.Contains(out.String(), issuer.URL+"/verify?user_code=") {
@@ -113,7 +116,7 @@ func TestLoginAgainstAPIServer(t *testing.T) {
 	})
 
 	t.Run("browser login with PKCE on the loopback callback", func(t *testing.T) {
-		browser := Store{Dir: t.TempDir()}
+		browser := Store{sdk.Store{Dir: t.TempDir()}}
 		opened := make(chan error, 1)
 		open := func(url string) error {
 			go func() {
@@ -126,7 +129,7 @@ func TestLoginAgainstAPIServer(t *testing.T) {
 			}()
 			return nil
 		}
-		if err := browser.Login(ctx, "test", p, LoginOptions{Out: &bytes.Buffer{}, Open: open}); err != nil {
+		if err := browser.Login(ctx, "test", p, sdk.LoginOptions{Out: &bytes.Buffer{}, Open: open}); err != nil {
 			t.Fatal(err)
 		}
 		if err := <-opened; err != nil {
@@ -147,14 +150,14 @@ func TestLoginAgainstAPIServer(t *testing.T) {
 		if err := store.Logout("test"); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := store.IDToken(ctx, "test", p); !errors.Is(err, ErrNotLoggedIn) {
+		if _, err := store.IDToken(ctx, "test", p); !errors.Is(err, sdk.ErrNotLoggedIn) {
 			t.Errorf("IDToken after logout = %v, want ErrNotLoggedIn", err)
 		}
 	})
 }
 
 // assertKubeconfig：kubeconfig 指向固定的 CA 并以 exec 调 ayatori；exec 的输出能以登录的用户连接。
-func assertKubeconfig(t *testing.T, ctx context.Context, store Store, p Profile, server apiServer) {
+func assertKubeconfig(t *testing.T, ctx context.Context, store Store, p sdk.Profile, server apiServer) {
 	t.Helper()
 	data, err := Kubeconfig("test", p, "/usr/local/bin/ayatori")
 	if err != nil {
@@ -192,7 +195,7 @@ func assertKubeconfig(t *testing.T, ctx context.Context, store Store, p Profile,
 	}
 }
 
-func assertUser(t *testing.T, ctx context.Context, s Store, p Profile) {
+func assertUser(t *testing.T, ctx context.Context, s Store, p sdk.Profile) {
 	t.Helper()
 	config, err := s.RESTConfig(ctx, "test", p)
 	if err != nil {
