@@ -42,15 +42,22 @@ func SPIFFEToken(ctx context.Context, p Profile) (string, error) {
 	return svid.Marshal(), nil
 }
 
-// spiffeSocket 返回 Workload API 地址：SPIFFE_ENDPOINT_SOCKET，或存在的默认 socket；都没有时为空。
-func spiffeSocket() string {
+// SPIFFEEndpoint 是本机 Workload API 的地址：SPIFFE_ENDPOINT_SOCKET，否则是默认 socket。
+func SPIFFEEndpoint() string {
 	if addr := os.Getenv("SPIFFE_ENDPOINT_SOCKET"); addr != "" {
 		return addr
 	}
-	if _, err := os.Stat(defaultSPIFFESocket); err == nil {
-		return "unix://" + defaultSPIFFESocket
+	return "unix://" + defaultSPIFFESocket
+}
+
+// spiffeSocket 返回 Workload API 地址：SPIFFE_ENDPOINT_SOCKET，或存在的默认 socket；都没有时为空。
+func spiffeSocket() string {
+	if os.Getenv("SPIFFE_ENDPOINT_SOCKET") == "" {
+		if _, err := os.Stat(defaultSPIFFESocket); err != nil {
+			return ""
+		}
 	}
-	return ""
+	return SPIFFEEndpoint()
 }
 
 // MachineConfig 是无人值守调用方的连接：只信任部署方给出的 CA（pinned，PEM）读取 server 的发现信息，
