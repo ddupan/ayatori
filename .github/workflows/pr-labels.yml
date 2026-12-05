@@ -1,7 +1,7 @@
 name: PR labels
 
 # 按 conventional 的 PR 标题打标签，GitHub 生成发布说明时据此分组（.github/release.yml）：
-# feat → feature，fix/perf → fix，类型后带 ! → breaking；ci/docs/test/chore/style/build → skip-changelog
+# feat → feature，fix/perf → fix，类型后带 ! → breaking；refactor/ci/docs/test/chore/style/build → skip-changelog
 # （不进发布说明），但 scope 为 deps 的除外：追上游的 Renovate PR（chore(deps)）要列在依赖更新里。
 # 标题改了会重新打。
 # 用 pull_request 而不是 pull_request_target：GitHub 自 2026-12 起默认禁止公开仓库使用 pull_request_target
@@ -32,7 +32,7 @@ jobs:
             case "${BASH_REMATCH[1]}" in
               feat) want+=(feature) ;;
               fix|perf) want+=(fix) ;;
-              ci|docs|test|chore|style|build) [[ "${BASH_REMATCH[2]}" == "(deps)" ]] || want+=(skip-changelog) ;;
+              refactor|ci|docs|test|chore|style|build) [[ "${BASH_REMATCH[2]}" == "(deps)" ]] || want+=(skip-changelog) ;;
             esac
             [[ -n "${BASH_REMATCH[3]}" ]] && want+=(breaking)
           fi
