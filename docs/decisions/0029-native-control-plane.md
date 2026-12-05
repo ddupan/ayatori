@@ -95,6 +95,11 @@ selector；子资源仍只有 status 与 scale；自带的 workspace/RBAC/Maxima
 - 同一二进制以子命令区分角色，由主进程 spawn + exec（Go 运行时多线程，不做无 exec 的 fork）。通信复用
   hashicorp/go-plugin（Unix socket 上的 gRPC，自带握手、健康检查与协议版本协商），不自写协议。
 - 子进程以 `PR_SET_PDEATHSIG` 随主进程退出；重启与退避由主进程监管，不交给 systemd 拆成独立服务。
+- 主进程是 `ayatori-controlplane`，配置只来自启动参数（维护者选择，便于部署）：参数名与分组沿用 kube-apiserver
+  （`--secure-port`、`--tls-cert-file`、`--oidc-issuer-url`……），每个参数也可由 `AYATORI_<参数名>` 环境变量给出，
+  命令行优先。不用配置文件，也不用 viper：viper 的键不区分大小写、默认忽略未知键，多来源合并让生效值无处可查。
+  未知的 `AYATORI_*` 变量与未知参数一样拒绝启动。key 经文件给出（`--*-file`），数据库密码经 libpq 的
+  `PGPASSFILE` 或 `PGPASSWORD`，不写进 `--database-url`。证书文件变化后新连接即用新证书。
 - 每个子进程只持有自己后端的凭据，由主进程经 socket 交付（privsep）。每次调用有超时；超时则杀掉重启，
   该次调用按"后端结果不确定"处理，由下一轮 observe 收敛。
 

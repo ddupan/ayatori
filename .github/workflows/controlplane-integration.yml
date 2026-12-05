@@ -6,6 +6,8 @@ on:
     paths:
       - 'api/controlplane/**'
       - 'internal/controlplane/**'
+      - 'cmd/ayatori-controlplane/**'
+      - 'internal/ayatoriclient/**'
       - 'internal/testenv/**'
       - 'hack/integration-test.sh'
       - '.github/workflows/controlplane-integration.yml'
