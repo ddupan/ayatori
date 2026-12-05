@@ -54,7 +54,7 @@ func (a *Agent) converge(ctx context.Context, plane controlPlane, changed <-chan
 			a.logger.Warn("本机收敛失败", "error", err)
 		default:
 			a.mu.Lock()
-			a.loadBalancers, a.purged = reports, purged
+			a.loadBalancers, a.purged, a.converged = reports, purged, true
 			a.mu.Unlock()
 		}
 		select {
@@ -116,7 +116,7 @@ func (a *Agent) convergeOne(ctx context.Context, hosts *haproxy.Hosts, host load
 	}
 	report.present, report.reload, report.message, report.servers = facts.Present, facts.Reload, facts.Message, facts.Servers
 	if facts.Matches {
-		report.digest = desired.snapshot.Digest()
+		report.digest = desired.digest
 	}
 	// 宣告由本机另一个循环判断，这里只用 PlanHost 决定写入。
 	var write error

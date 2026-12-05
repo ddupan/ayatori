@@ -1,12 +1,14 @@
 package authntest
 
 import (
+	"context"
 	"crypto/rand"
 	"crypto/rsa"
 	"net"
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/go-jose/go-jose/v4"
 	"github.com/spiffe/go-spiffe/v2/bundle/jwtbundle"
@@ -30,6 +32,8 @@ type SPIRE struct {
 	bundle      []byte
 	socket      string
 	federated   []*SPIRE
+	// workload 是经 Workload API 取 JWT-SVID 的调用方的 SPIFFE ID；为空时不签发。
+	workload string
 }
 
 func NewSPIRE(t *testing.T, trustDomain string) *SPIRE {
@@ -62,8 +66,15 @@ func NewSPIRE(t *testing.T, trustDomain string) *SPIRE {
 
 // Config 是从这个 agent 取得 bundle、接受其信任域的配置。
 func (s *SPIRE) Config() *authn.Workloads {
-	return &authn.Workloads{Socket: "unix://" + s.socket, TrustDomain: s.trustDomain.Name()}
+	return &authn.Workloads{Socket: s.Socket(), TrustDomain: s.trustDomain.Name()}
 }
+
+// Socket 是 Workload API 的地址，即调用方的 SPIFFE_ENDPOINT_SOCKET。
+func (s *SPIRE) Socket() string { return "unix://" + s.socket }
+
+// Attest 让经 Workload API 取 JWT-SVID 的调用方得到 id 这个身份，同 SPIRE 为本机 workload 登记了条目。
+// 在 Serve 之前调用。
+func (s *SPIRE) Attest(id string) { s.workload = id }
 
 // Federate 让 Workload API 同时公布 other 的 bundle，同 SPIRE 联邦了另一个信任域。在 Serve 之前调用。
 func (s *SPIRE) Federate(other *SPIRE) { s.federated = append(s.federated, other) }
@@ -96,6 +107,20 @@ func (s *SPIRE) Forge(t *testing.T, c Claims) string {
 type workloadAPI struct {
 	workload.UnimplementedSpiffeWorkloadAPIServer
 	s *SPIRE
+}
+
+func (w workloadAPI) FetchJWTSVID(ctx context.Context, req *workload.JWTSVIDRequest) (*workload.JWTSVIDResponse, error) {
+	if md, _ := metadata.FromIncomingContext(ctx); len(md.Get("workload.spiffe.io")) == 0 {
+		return nil, status.Error(codes.InvalidArgument, "missing security header")
+	}
+	if w.s.workload == "" || len(req.Audience) != 1 {
+		return nil, status.Error(codes.PermissionDenied, "no identity issued")
+	}
+	token, err := signClaims(w.s.signer, "", Claims{Subject: w.s.workload, Audience: req.Audience[0], Expiry: time.Now().Add(time.Hour)})
+	if err != nil {
+		return nil, status.Error(codes.Internal, err.Error())
+	}
+	return &workload.JWTSVIDResponse{Svids: []*workload.JWTSVID{{SpiffeId: w.s.workload, Svid: token}}}, nil
 }
 
 func (w workloadAPI) FetchJWTBundles(_ *workload.JWTBundlesRequest, stream grpc.ServerStreamingServer[workload.JWTBundlesResponse]) error {

@@ -78,9 +78,9 @@ lint-database-integration: golangci-lint ## 检查集成测试构建标签下的
 		./internal/database/... ./internal/infra/... ./internal/bootstrap/... ./internal/subresource/... ./internal/testenv/...
 
 .PHONY: test-loadbalancer-integration
-test-loadbalancer-integration: setup-envtest ## 使用临时 API server 与 HAProxy + Data Plane API、PowerDNS 容器验证 LoadBalancer；后两者在 go test 外启动一次。
+test-loadbalancer-integration: setup-envtest ## 使用临时 API server、native 控制面的 PostgreSQL 与 HAProxy + Data Plane API、PowerDNS 容器验证 LoadBalancer；容器在 go test 外启动一次。
 	KUBEBUILDER_ASSETS="$(ENVTEST_ASSETS)" \
-		INTEGRATION_SERVICES="haproxy pdns" hack/integration-test.sh ./internal/loadbalancer/...
+		INTEGRATION_SERVICES="postgres haproxy pdns" hack/integration-test.sh ./internal/loadbalancer/...
 	$(MAKE) test-lb-agent-netlink
 
 # 与 manager 镜像同一 base；测试二进制是静态链接的，root 只在容器自己的网络 namespace 内。

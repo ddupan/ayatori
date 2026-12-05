@@ -2,10 +2,14 @@ name: LoadBalancer Integration
 
 on:
   # 只在 LoadBalancer 相关代码或本工作流变化时，以真实 HAProxy + Data Plane API 与进程内 GoBGP（LB agent 与对端）验证。
+  # lb-agent 跟随 native 控制面，控制面的 API 与实现变化也要验证 agent。
   pull_request:
     paths:
       - 'api/network/**'
+      - 'api/controlplane/**'
       - 'internal/loadbalancer/**'
+      - 'internal/controlplane/**'
+      - 'internal/ayatoriclient/**'
       - 'cmd/lb-agent/**'
       - 'internal/testenv/**'
       - 'hack/integration-test.sh'

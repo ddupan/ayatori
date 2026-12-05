@@ -29,6 +29,8 @@ type desired struct {
 
 type assigned struct {
 	snapshot loadbalancer.Snapshot
+	// digest 是控制面给出的这份期望配置的摘要，本机配置与之一致时原样报告。
+	digest string
 	// deleting 表示对象删除中：删除它在本机的配置并照常报告，直到本机不再有它。
 	deleting bool
 }
@@ -40,6 +42,8 @@ type hostReport struct {
 	// ready 由 status 判断，并要求宣告循环最近成功收敛过；message 是未就绪的原因。
 	ready   bool
 	message string
+	// converged 表示本机收敛至少成功过一轮。在此之前 loadBalancers 为空不代表本机没有配置。
+	converged bool
 	// loadBalancers 为 nil 时不在本机收敛，agent 不报告这一项。
 	loadBalancers []hostLoadBalancer
 	// purged 表示主机删除中、本机配置已全部清除。
@@ -69,6 +73,7 @@ func (a *Agent) hostReport() hostReport {
 		a.mu.Lock()
 		report.loadBalancers = append([]hostLoadBalancer{}, a.loadBalancers...)
 		report.purged = a.purged
+		report.converged = a.converged
 		a.mu.Unlock()
 	}
 	return report

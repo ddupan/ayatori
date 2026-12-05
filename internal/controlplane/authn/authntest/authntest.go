@@ -77,6 +77,14 @@ func (i *Issuer) Forge(t *testing.T, c Claims) string {
 
 func sign(t *testing.T, s jose.Signer, issuer string, c Claims) string {
 	t.Helper()
+	token, err := signClaims(s, issuer, c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return token
+}
+
+func signClaims(s jose.Signer, issuer string, c Claims) (string, error) {
 	if c.Expiry.IsZero() {
 		c.Expiry = time.Now().Add(5 * time.Minute)
 	}
@@ -86,11 +94,7 @@ func sign(t *testing.T, s jose.Signer, issuer string, c Claims) string {
 	if c.Groups != nil {
 		builder = builder.Claims(map[string]any{"groups": c.Groups})
 	}
-	token, err := builder.Serialize()
-	if err != nil {
-		t.Fatal(err)
-	}
-	return token
+	return builder.Serialize()
 }
 
 func newKey(t *testing.T) *rsa.PrivateKey {

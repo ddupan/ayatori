@@ -55,10 +55,7 @@ const (
 // 重启或 API 恢复后，按当时的对象补上停机期间的变化。
 func TestAgentConverges(t *testing.T) {
 	ctrl.SetLogger(logr.Discard())
-	id, port := testenv.Container(t, "haproxy", 5555)
-	if out, err := exec.CommandContext(t.Context(), "docker", "exec", id, "/fixture/reset.sh").CombinedOutput(); err != nil {
-		t.Fatalf("cannot reset HAProxy fixture: %v: %s", err, out)
-	}
+	port := resetHAProxy(t)
 	proxy := loadbalancer.Host{Name: "fixture", ProxyURL: "http://127.0.0.1:" + strconv.Itoa(port)}
 	hosts := &haproxy.Hosts{HTTP: http.DefaultClient, Username: dataPlaneUser, Password: dataPlanePassword, ConnectTimeout: 5 * time.Second}
 
@@ -136,6 +133,24 @@ func TestAgentConverges(t *testing.T) {
 	t.Run("删除 LoadBalancerHost 时清除本机全部配置并报告 Purged", func(t *testing.T) { f.purges(t, lb.Spec) })
 	t.Run("重启后补上停机期间的增删", func(t *testing.T) { f.resumesAfterRestart(t, stop, start, lb.Spec) })
 	t.Run("API 不可达期间不清理，恢复后按 list 清理", func(t *testing.T) { f.keepsWhileAPIDown(t, api, lb.Spec) })
+}
+
+// resetHAProxy 把 hack/integration-test.sh 启动的 HAProxy fixture 复位，等新的 Data Plane API 进程应答，
+// 返回它的端口。
+func resetHAProxy(t *testing.T) int {
+	t.Helper()
+	id, port := testenv.Container(t, "haproxy", 5555)
+	if out, err := exec.CommandContext(t.Context(), "docker", "exec", id, "/fixture/reset.sh").CombinedOutput(); err != nil {
+		t.Fatalf("cannot reset HAProxy fixture: %v: %s", err, out)
+	}
+	waitForLong(t, "Data Plane API 应答", func() bool {
+		response, err := http.Get("http://127.0.0.1:" + strconv.Itoa(port) + "/v3/health")
+		if err == nil {
+			_ = response.Body.Close()
+		}
+		return err == nil
+	})
+	return port
 }
 
 // convergence 从 API 与本机代理两侧观察 agent 的收敛。

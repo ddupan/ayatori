@@ -225,6 +225,15 @@ Attachment，不阻塞其他 Host。外部系统没有 watch，Reconciler 以固
   LoadBalancerHost 的 `status.loadBalancers[]`：`uid`、本机配置与之一致的期望摘要 `digest`
   （`Snapshot.Digest`，与 controller 比较；Backend 变化不改 generation）、`present`、`reload`、
   `message` 与各 server 的检查结论。
+- 配置了 `controlPlane` 时改为加入 native 控制面（ADR-0029），与 `credentialsDir`、`kubeconfig` 互斥，
+  需要 `dataPlane`；Kubernetes 控制面的实现在 ADR-0029 迁移第 5 步删除。以本机 SPIRE agent 签发、audience
+  为 `controlPlane.audience` 的 JWT-SVID 认证（Workload API 取 `SPIFFE_ENDPOINT_SOCKET`，缺省
+  `/run/spire/agent-sockets/spire-agent.sock`），不注册 Node、不续约 Lease。list `nodeName` 这台主机的分配后
+  从 list 的 revision watch；流中断（包括 410、权限尚未生效的 403、主机尚未声明或已移除的 404）后退避
+  重新 list，第一次 list 成功之前不清理任何配置，之后控制面不可达时保留最后读到的分配。本机配置与分配
+  一致时原样报告分配的 `digest`。本机收敛成功一轮后才写 status 与发心跳（每 20 秒，同时重写 status；
+  status 变化时立即写）：在此之前空的报告会被当作本机已没有配置，主机显示失联则保留 VIP。收到 PURGE
+  时清空本机配置后报告 `purged`。
 - 只读的 `GET /status`（ADR-0018，与 `/metrics` 同一监听，ADR-0022 后只用于本机排障）：HAProxy 是否应答、各邻居会话、最近
   一次成功收敛时间，以及每个有 bind 的 VIP 是否已发给路由器与未发出的原因。原因按三层取第一个
   不满足的：`not-local`（内核不把它当本机地址）、`frontend-not-open`（某个 frontend 或 bind 不是
@@ -244,8 +253,12 @@ haproxySocket: /run/haproxy/agent.sock   # 只读（level user），cookbook 单
 interval: 2s
 metricsAddress: 10.60.0.30:9641
 # 以下加入控制面（ADR-0022）；不写 nodeName 时只在本机宣告。
-nodeName: lb-1
-credentialsDir: /etc/ayatori/lb-agent   # 部署方写入 bootstrap-kubeconfig；kubeconfig 二选一，用于开发
+nodeName: lb-1                          # native 控制面中是 LoadBalancerHost 的名称
+controlPlane:                           # native 控制面（ADR-0029）；与 credentialsDir、kubeconfig 互斥
+  url: https://ayatori.lab.ddupan.top
+  audience: ayatori                     # JWT-SVID 的 audience
+  caFile: /etc/ayatori/ca.pem           # 可选；缺省用系统信任的 CA
+# credentialsDir: /etc/ayatori/lb-agent # Kubernetes 控制面：部署方写入 bootstrap-kubeconfig；kubeconfig 二选一，用于开发
 dataPlane:                              # 在本机收敛（ADR-0022）：只经 loopback 访问本机 Data Plane API
   url: http://127.0.0.1:5556
   username: lb-agent
