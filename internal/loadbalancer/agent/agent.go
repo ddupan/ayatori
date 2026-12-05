@@ -18,10 +18,8 @@ import (
 
 	"github.com/prometheus/client_golang/prometheus"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-	"k8s.io/client-go/rest"
 	"sigs.k8s.io/yaml"
 
-	networkv1alpha1 "go.ddupan.top/ayatori/api/network/v1alpha1"
 	"go.ddupan.top/ayatori/internal/loadbalancer/domain/address"
 	"go.ddupan.top/ayatori/internal/loadbalancer/domain/loadbalancer"
 )
@@ -166,14 +164,14 @@ type Agent struct {
 	metrics *metrics
 	logger  *slog.Logger
 
-	// restConfig 为 nil 时不加入控制面；用证书身份时，证书签发之前它返回错误。
-	restConfig      func() (*rest.Config, error)
-	stopCredentials func()
+	// plane 为 nil 时不加入控制面。
+	plane     controlPlane
+	stopPlane func()
 
 	mu     sync.Mutex
 	status loadbalancer.AgentStatus
 	// loadBalancers 是最近一轮本机收敛的结果；不在本机收敛时为空。
-	loadBalancers []networkv1alpha1.HostLoadBalancerStatus
+	loadBalancers []hostLoadBalancer
 	// purged 表示自己的 LoadBalancerHost 删除中、本机配置已全部清除。
 	purged bool
 }
@@ -184,24 +182,25 @@ func New(ctx context.Context, config Config, vips VIPs, registry prometheus.Regi
 	if err != nil {
 		return nil, err
 	}
-	restConfig, stopCredentials, err := startCredentials(config, registry)
-	if err != nil {
-		return nil, err
+	var plane controlPlane
+	stopPlane := func() {}
+	if config.NodeName != "" {
+		plane, stopPlane = newKubePlane(config, registry, logger)
 	}
 	speaker, err := StartSpeaker(ctx, config, logger)
 	if err != nil {
-		stopCredentials()
+		stopPlane()
 		return nil, err
 	}
 	return &Agent{config: config, pool: pool, speaker: speaker, vips: vips, metrics: newMetrics(registry), logger: logger,
-		restConfig: restConfig, stopCredentials: stopCredentials}, nil
+		plane: plane, stopPlane: stopPlane}, nil
 }
 
 // Run 先按本机 HAProxy 现状收敛一轮宣告，再加入控制面（ADR-0022）：控制面不可用、证书尚未签发时
 // 宣告照常。
 func (a *Agent) Run(ctx context.Context) {
 	defer a.speaker.Stop()
-	defer a.stopCredentials()
+	defer a.stopPlane()
 	ticker := time.NewTicker(a.config.Interval.Duration)
 	defer ticker.Stop()
 	a.reconcile(ctx)
@@ -209,8 +208,12 @@ func (a *Agent) Run(ctx context.Context) {
 		a.logger.Error("连接 BGP 邻居失败", "error", err)
 		return
 	}
-	if a.restConfig != nil {
-		go a.register(ctx)
+	if a.plane != nil {
+		changed := make(chan struct{}, 1)
+		go a.plane.Run(ctx, a.hostReport, changed)
+		if a.config.DataPlane != nil {
+			go a.converge(ctx, a.plane, changed)
+		}
 	}
 	for {
 		select {

@@ -18,14 +18,11 @@ import (
 const (
 	fieldOwner     = client.FieldOwner(Role + "-agent")
 	agentReadyType = "AgentReady"
-	// staleRounds 是本机宣告循环多少轮没有成功收敛即报告未就绪：Lease 由另一个 goroutine 续约，
-	// 宣告循环卡住时 controller 从 Lease 看不出来。
-	staleRounds = 5
 )
 
-// hostReport 是写入 LoadBalancerHost status 的 agent 报告；与上次写入相同且未到 node.StatusInterval
+// kubeReport 是写入 LoadBalancerHost status 的 agent 报告；与上次写入相同且未到 node.StatusInterval
 // 时不写。
-type hostReport struct {
+type kubeReport struct {
 	ready           bool
 	reason, message string
 	vips            []networkv1alpha1.AgentVIPStatus
@@ -36,19 +33,19 @@ type hostReport struct {
 
 // reportHost 以 SSA 注册与 Node 同名的 LoadBalancerHost（不带 spec，ADR-0022），并写入 AgentReady 与
 // vips。agent 只拥有这些字段：spec 与 finalizer 归管理员与 controller，准入策略也禁止 agent 改动。
-func (a *Agent) reportHost(ctx context.Context, kube client.Client, logf func(string, error)) {
+func (p *kubePlane) reportHost(ctx context.Context, kube client.Client, observe func() hostReport, logf func(string, error)) {
 	ticker := time.NewTicker(node.RenewInterval)
 	defer ticker.Stop()
-	var last *hostReport
+	var last *kubeReport
 	var lastWrite time.Time
 	var transition metav1.Time
 	for {
-		report := a.hostReport()
+		report := toKubeReport(observe())
 		if last == nil || last.ready != report.ready {
 			transition = metav1.Now()
 		}
 		if last == nil || !reflect.DeepEqual(*last, report) || time.Since(lastWrite) > node.StatusInterval {
-			if err := a.applyHost(ctx, kube, report, transition); err != nil {
+			if err := p.applyHost(ctx, kube, report, transition); err != nil {
 				logf("apply LoadBalancerHost", err)
 			} else {
 				last, lastWrite = &report, time.Now()
@@ -62,20 +59,26 @@ func (a *Agent) reportHost(ctx context.Context, kube client.Client, logf func(st
 	}
 }
 
-func (a *Agent) hostReport() hostReport {
-	status := a.Status()
-	ready, message := status.Ready(time.Now(), staleRounds*a.config.Interval.Duration)
-	report := hostReport{ready: ready, reason: "Ready", message: message}
-	if !ready {
+func toKubeReport(r hostReport) kubeReport {
+	report := kubeReport{ready: r.ready, reason: "Ready", message: r.message, purged: r.purged}
+	if !r.ready {
 		report.reason = "NotReady"
 	}
-	if a.config.DataPlane != nil {
-		a.mu.Lock()
-		report.loadBalancers = append([]networkv1alpha1.HostLoadBalancerStatus{}, a.loadBalancers...)
-		report.purged = a.purged
-		a.mu.Unlock()
+	if r.loadBalancers != nil {
+		report.loadBalancers = make([]networkv1alpha1.HostLoadBalancerStatus, 0, len(r.loadBalancers))
 	}
-	for _, vip := range status.VIPs {
+	for _, lb := range r.loadBalancers {
+		status := networkv1alpha1.HostLoadBalancerStatus{Namespace: lb.owner.Namespace, Name: lb.owner.Name, UID: lb.owner.UID,
+			Digest: lb.digest, Present: lb.present, Reload: lb.reload.String(), Message: lb.message}
+		for _, s := range lb.servers {
+			status.Servers = append(status.Servers, networkv1alpha1.HostServerStatus{
+				Port: s.Port, Address: s.Endpoint.Address, EndpointPort: s.Endpoint.Port,
+				State: s.State, CheckStatus: s.CheckStatus, CheckCode: s.CheckCode,
+			})
+		}
+		report.loadBalancers = append(report.loadBalancers, status)
+	}
+	for _, vip := range r.status.VIPs {
 		report.vips = append(report.vips, networkv1alpha1.AgentVIPStatus{
 			Address: vip.Address.String(), Announced: vip.Announced, Reason: string(vip.Reason),
 		})
@@ -83,8 +86,8 @@ func (a *Agent) hostReport() hostReport {
 	return report
 }
 
-func (a *Agent) applyHost(ctx context.Context, kube client.Client, report hostReport, transition metav1.Time) error {
-	if err := kube.Apply(ctx, client.ApplyConfigurationFromUnstructured(a.hostObject()), fieldOwner, client.ForceOwnership); err != nil {
+func (p *kubePlane) applyHost(ctx context.Context, kube client.Client, report kubeReport, transition metav1.Time) error {
+	if err := kube.Apply(ctx, client.ApplyConfigurationFromUnstructured(p.hostObject()), fieldOwner, client.ForceOwnership); err != nil {
 		return err
 	}
 	ready := metav1.ConditionFalse
@@ -100,7 +103,7 @@ func (a *Agent) applyHost(ctx context.Context, kube client.Client, report hostRe
 		vips = append(vips, item)
 	}
 	// Apply 会把服务端返回的对象（含 managedFields）写回参数，status 用新的对象。
-	object := a.hostObject()
+	object := p.hostObject()
 	conditions := []metav1.Condition{{
 		Type: agentReadyType, Status: ready, Reason: report.reason, Message: report.message, LastTransitionTime: transition,
 	}}
@@ -125,10 +128,10 @@ func (a *Agent) applyHost(ctx context.Context, kube client.Client, report hostRe
 }
 
 // hostObject 是只含身份的 LoadBalancerHost：agent 不拥有 spec、label、finalizer。
-func (a *Agent) hostObject() *unstructured.Unstructured {
+func (p *kubePlane) hostObject() *unstructured.Unstructured {
 	object := &unstructured.Unstructured{}
 	object.SetGroupVersionKind(networkv1alpha1.GroupVersion.WithKind("LoadBalancerHost"))
-	object.SetName(a.config.NodeName)
+	object.SetName(p.config.NodeName)
 	return object
 }
 
