@@ -1,5 +1,5 @@
-// Package cli 实现 ayatori CLI 的配置、发现与登录（ADR-0027）。命令行本身在 cmd/ayatori。
-package cli
+// Package sdk 是 Ayatori 的 Go SDK。本文件是与 ayatori CLI 共用的环境配置与登录（~/.ayatori）。
+package sdk
 
 import (
 	"errors"
@@ -9,16 +9,30 @@ import (
 	"slices"
 
 	"sigs.k8s.io/yaml"
-
-	"go.ddupan.top/ayatori/internal/ayatoriclient"
 )
 
 // Profile 是配置文件中的一个环境，由 `ayatori config add` 写入。
 type Profile struct {
-	ayatoriclient.Profile
-	// Auth 固定认证方法（AuthMethods 之一）；为空时按 Store.Token 的顺序选用。
+	// Server 是 apiserver 的地址。
+	Server string `json:"server"`
+	// CertificateAuthority 是已确认的集群 CA（PEM）。
+	CertificateAuthority string `json:"certificateAuthority"`
+	// Issuer 是人登录的 OIDC issuer。
+	Issuer string `json:"issuer"`
+	// ClientID 是环境的 clientID，也是 token 的 audience。
+	ClientID string `json:"clientID"`
+	// Auth 固定认证方法（AuthMethods 之一）；为空时按 CLI 的顺序选用。
 	Auth string `json:"auth,omitempty"`
 }
+
+// 认证方法。它们是平级的：profile 不指定时按 CLI 的顺序选用（ADR-0027）。
+const (
+	AuthOIDC   = "oidc"
+	AuthSPIFFE = "spiffe"
+)
+
+// AuthMethods 是 `config add --auth` 可以指定的方法。
+var AuthMethods = []string{AuthOIDC, AuthSPIFFE}
 
 // Config 是 CLI 自己的配置文件，不是 kubeconfig。
 type Config struct {

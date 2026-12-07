@@ -1,4 +1,4 @@
-package cli
+package sdk
 
 import (
 	"context"
@@ -16,7 +16,7 @@ import (
 	"github.com/int128/oauth2cli"
 	"golang.org/x/oauth2"
 
-	"go.ddupan.top/ayatori/internal/ayatoriclient"
+	"go.ddupan.top/ayatori/internal/bearer"
 )
 
 // ErrNotLoggedIn：没有 token，或已过期且无法刷新。
@@ -93,7 +93,7 @@ func (s Store) IDToken(ctx context.Context, name string, p Profile) (string, err
 	if err := json.Unmarshal(data, &t); err != nil {
 		return "", err
 	}
-	if ayatoriclient.Expiry(t.IDToken).After(time.Now().Add(time.Minute)) {
+	if bearer.Expiry(t.IDToken).After(time.Now().Add(time.Minute)) {
 		return t.IDToken, nil
 	}
 	if t.RefreshToken == "" {
@@ -124,6 +124,12 @@ func (s Store) saveTokens(name string, token *oauth2.Token) error {
 		return err
 	}
 	return writeFile(s.tokenPath(name), data)
+}
+
+// LoggedIn 报告本机是否保存了 name 的登录（不论是否过期）。
+func (s Store) LoggedIn(name string) bool {
+	_, err := os.Stat(s.tokenPath(name))
+	return err == nil
 }
 
 func (s Store) tokenPath(name string) string { return filepath.Join(s.Dir, "tokens", name+".json") }
