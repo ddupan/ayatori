@@ -8,10 +8,27 @@ info:
     revision 是不透明令牌：客户端只能原样回传（If-Match、watch 的起点），不能比较或运算。
 
     每个请求以 bearer token 认证：人用 iam-login 签发的 ID token，workload 用 SPIFFE JWT-SVID，audience 都是
-    环境的 clientID。缺少或无效的 token 返回 401；没有权限返回 403，不论对象是否存在。
+    环境的 clientID。缺少或无效的 token 返回 401；没有权限返回 403，不论对象是否存在。唯一的例外是发现信息
+    （getDiscovery），客户端在登录之前读它。
 security:
   - bearer: []
 paths:
+  /v1/discovery:
+    get:
+      operationId: getDiscovery
+      description: |
+        登录与信任这个环境所需的信息，不需要认证。客户端第一次读取时还不信任服务端证书：它只用响应中的 CA
+        让用户比对指纹（或与部署方给出的 CA 比对），确认后以该 CA 校验证书再读一次。
+      security: []
+      responses:
+        default:
+          $ref: "#/components/responses/Problem"
+        "200":
+          description: 发现信息。
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Discovery"
 
   /v1/platform/rolebindings:
     get:
@@ -673,6 +690,20 @@ components:
       minLength: 1
       maxLength: 63
       pattern: "^[a-z0-9]([-a-z0-9]*[a-z0-9])?$"
+
+    Discovery:
+      type: object
+      required: [clientID]
+      properties:
+        issuer:
+          description: 人登录的 OIDC issuer；环境不接受人的登录时省略。
+          type: string
+        clientID:
+          description: 环境的 clientID，也是 token 的 audience。
+          type: string
+        certificateAuthority:
+          description: 服务端证书的 CA（PEM）；服务端证书由系统信任的 CA 签发时省略。
+          type: string
 
     Problem:
       type: object

@@ -34,6 +34,7 @@ import (
 	"go.ddupan.top/ayatori/internal/controlplane/authn/authntest"
 	"go.ddupan.top/ayatori/internal/loadbalancer/adapter/powerdns"
 	"go.ddupan.top/ayatori/internal/testenv"
+	"go.ddupan.top/ayatori/sdk"
 )
 
 const (
@@ -80,11 +81,14 @@ func TestServes(t *testing.T) {
 	write(t, filepath.Join(dir, "pdns-api-key"), []byte(testenv.PowerDNSAPIKey+"\n"))
 	ca := newCA(t)
 	ca.issue(t, dir)
+	caPEM := pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: ca.cert.Raw})
+	write(t, filepath.Join(dir, "ca.crt"), caPEM)
 	port, metrics := testenv.FreePort(t), testenv.FreePort(t)
 	process := start(t, []string{
 		"--bind-address", "127.0.0.1", "--secure-port", strconv.Itoa(port),
 		"--metrics-bind-address", "127.0.0.1:" + strconv.Itoa(metrics),
 		"--tls-cert-file", filepath.Join(dir, "tls.crt"), "--tls-private-key-file", filepath.Join(dir, "tls.key"),
+		"--discovery-ca-file", filepath.Join(dir, "ca.crt"),
 		"--oidc-issuer-url", users.URL, "--oidc-ca-file", filepath.Join(dir, "issuer-ca.pem"),
 		"--spiffe-trust-domain", trustDomain,
 		"--admins", "user:" + admin,
@@ -97,6 +101,16 @@ func TestServes(t *testing.T) {
 	base := "https://127.0.0.1:" + strconv.Itoa(port)
 	client := ca.client()
 	waitServing(t, process, client, base)
+
+	// 只知道地址与 CA 的客户端从发现信息得到 issuer 与 audience。
+	trust, err := sdk.TrustCA(caPEM)
+	if err != nil {
+		t.Fatal(err)
+	}
+	env, err := sdk.Discover(t.Context(), base, trust)
+	if err != nil || env.Issuer != users.URL || env.ClientID != audience {
+		t.Fatalf("discovered %+v (%v), want issuer %s and clientID %s", env, err, users.URL, audience)
+	}
 
 	token := authntest.Bearer(users.Token(t, claims(admin)))
 	c, err := api.NewClient(base, token, api.WithClient(client))
@@ -181,6 +195,10 @@ func TestRejectsInvalidConfig(t *testing.T) {
 	valid := []string{"--tls-cert-file", "/nonexistent/tls.crt", "--tls-private-key-file", "/nonexistent/tls.key",
 		"--database-url", "postgres://ayatori@127.0.0.1:1/ayatori", "--api-audience", "x",
 		"--oidc-issuer-url", "https://issuer.example.test", "--loadbalancer-vip-pool", "10.62.0.0/24"}
+	dir := t.TempDir()
+	notPEM, leaf := filepath.Join(dir, "not-pem"), filepath.Join(dir, "tls.crt")
+	write(t, notPEM, []byte("not a certificate"))
+	newCA(t).issue(t, dir)
 	without := func(flag string) []string {
 		i := slices.Index(valid, flag)
 		return slices.Delete(slices.Clone(valid), i, i+2)
@@ -199,6 +217,10 @@ func TestRejectsInvalidConfig(t *testing.T) {
 		{"no audience", without("--api-audience"), nil, "api-audience"},
 		{"no authentication", without("--oidc-issuer-url"), nil, "spiffe-trust-domain"},
 		{"no pool", without("--loadbalancer-vip-pool"), nil, "loadbalancer-vip-pool"},
+		{"discovery CA is not PEM", append(slices.Clone(valid), "--discovery-ca-file", notPEM), nil,
+			"discovery-ca-file"},
+		{"discovery CA is not a CA", append(slices.Clone(valid), "--discovery-ca-file", leaf), nil,
+			"not a CA"},
 		{"dns without api key", append(slices.Clone(valid),
 			"--loadbalancer-dns-zone", zone, "--powerdns-url", "http://127.0.0.1:1"), nil,
 			"powerdns-api-key-file"},

@@ -30,7 +30,17 @@ type Options struct {
 	// StatusResync 是 LoadBalancer watch 重新判定 status 的间隔：agent 失联只体现在心跳超时上，没有变更事件。
 	// 默认 10s。
 	StatusResync time.Duration
+	Discovery    Discovery
 	Logger       *slog.Logger
+}
+
+// Discovery 是 getDiscovery 公布的信息。
+type Discovery struct {
+	// Issuer 是人登录的 OIDC issuer；为空表示不接受人的登录。
+	Issuer   string
+	ClientID string
+	// CA 是服务端证书的 CA（PEM）；为空表示服务端证书由系统信任的 CA 签发。
+	CA []byte
 }
 
 func New(resources *resource.Store, changes *broker.Broker, options Options) (http.Handler, error) {
@@ -48,7 +58,7 @@ func New(resources *resource.Store, changes *broker.Broker, options Options) (ht
 		return nil, err
 	}
 	h := &handler{resources: resources, changes: changes, authorizer: authorizer, projection: options.Projection,
-		statusResync: options.StatusResync, logger: options.Logger}
+		statusResync: options.StatusResync, discovery: options.Discovery, logger: options.Logger}
 	return api.NewServer(h, security{options.Authenticator}, api.WithMiddleware(authorizer.middleware))
 }
 
@@ -64,7 +74,19 @@ type handler struct {
 	authorizer   *authorizer
 	projection   Projection
 	statusResync time.Duration
+	discovery    Discovery
 	logger       *slog.Logger
+}
+
+func (h *handler) GetDiscovery(context.Context) (*api.Discovery, error) {
+	d := &api.Discovery{ClientID: h.discovery.ClientID}
+	if h.discovery.Issuer != "" {
+		d.Issuer = api.NewOptString(h.discovery.Issuer)
+	}
+	if h.discovery.CA != nil {
+		d.CertificateAuthority = api.NewOptString(string(h.discovery.CA))
+	}
+	return d, nil
 }
 
 var errBadRevision = errors.New("revision is not one returned by this API")

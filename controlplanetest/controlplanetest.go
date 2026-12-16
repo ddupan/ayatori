@@ -7,8 +7,10 @@ import (
 	"context"
 	"encoding/pem"
 	"log/slog"
+	"net/http"
 	"net/http/httptest"
 	"net/netip"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -39,10 +41,12 @@ type Options struct {
 type ControlPlane struct {
 	// URL 是 HTTPS API 的地址。
 	URL string
-	// CA 是服务端证书的 PEM，客户端只需信任它。
-	CA    []byte
-	users *authntest.Issuer
-	spire *authntest.SPIRE
+	// CA 是服务端证书的 PEM，客户端只需信任它；发现信息公布的也是它。
+	CA []byte
+	// Issuer 是签发 UserToken 的 OIDC issuer。
+	Issuer string
+	users  *authntest.Issuer
+	spire  *authntest.SPIRE
 }
 
 // Start 迁移 DSN 中的数据库并启动控制面。
@@ -50,22 +54,30 @@ func Start(t *testing.T, o Options) *ControlPlane {
 	t.Helper()
 	users, spire := authntest.NewIssuer(t), authntest.NewSPIRE(t, TrustDomain)
 	spire.Serve(t)
-	a, err := app.New(t.Context(), app.Config{DSN: o.DSN,
+	// 发现信息公布服务端证书，它要在 app 之前存在：先启动 TLS 服务端，app 建好后再接上 handler。
+	var handler atomic.Pointer[http.Handler]
+	server := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		(*handler.Load()).ServeHTTP(w, r)
+	}))
+	server.StartTLS()
+	ca := pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: server.Certificate().Raw})
+	a, err := app.New(t.Context(), app.Config{DSN: o.DSN, DiscoveryCA: ca,
 		Pool:           address.Pool{Prefix: netip.MustParsePrefix(VIPPool)},
 		LoadBalancer:   lb.Options{Retry: 100 * time.Millisecond, Observe: time.Second},
 		Authentication: authn.Config{Audience: Audience, Users: users.Config(), Workloads: spire.Config()},
 		Admins:         o.Admins,
 		Logger:         slog.New(slog.DiscardHandler)})
 	if err != nil {
+		server.Close()
 		t.Fatal("controlplanetest:", err)
 	}
+	handler.Store(&a.Handler)
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
 		_ = a.Run(ctx)
 	}()
-	server := httptest.NewTLSServer(a.Handler)
 	t.Cleanup(func() {
 		server.CloseClientConnections()
 		server.Close()
@@ -73,8 +85,7 @@ func Start(t *testing.T, o Options) *ControlPlane {
 		<-done
 		a.Close()
 	})
-	ca := pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: server.Certificate().Raw})
-	return &ControlPlane{URL: server.URL, CA: ca, users: users, spire: spire}
+	return &ControlPlane{URL: server.URL, CA: ca, Issuer: users.URL, users: users, spire: spire}
 }
 
 // SPIFFESocket 是假 SPIRE agent 的 Workload API 地址（SPIFFE_ENDPOINT_SOCKET 的值）。

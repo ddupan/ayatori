@@ -18,6 +18,8 @@ type Environment struct {
 	Endpoint string
 	// CA 是信任的服务端 CA（PEM）；为空时用系统根证书。
 	CA []byte
+	// Issuer 是人登录的 OIDC issuer；为空表示环境不接受人的登录。
+	Issuer string
 	// ClientID 是环境的 clientID，也是 token 的 audience。
 	ClientID string
 }

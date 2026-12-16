@@ -261,6 +261,14 @@ type Invoker interface {
 	//
 	// GET /v1/projects/{project}/backends/{name}
 	GetBackend(ctx context.Context, params GetBackendParams) (*Backend, error)
+	// GetDiscovery invokes getDiscovery operation.
+	//
+	// 登录与信任这个环境所需的信息，不需要认证。客户端第一次读取时还不信任服务端证书：它只用响应中的
+	// CA 让用户比对指纹（或与部署方给出的 CA 比对），确认后以该 CA
+	// 校验证书再读一次。.
+	//
+	// GET /v1/discovery
+	GetDiscovery(ctx context.Context) (*Discovery, error)
 	// GetLoadBalancer invokes getLoadBalancer operation.
 	//
 	// GET /v1/projects/{project}/loadbalancers/{name}
@@ -2262,6 +2270,88 @@ func (c *Client) sendGetBackend(ctx context.Context, params GetBackendParams) (r
 
 	stage = "DecodeResponse"
 	result, err := decodeGetBackendResponse(resp)
+	if err != nil {
+		return res, errors.Wrap(err, "decode response")
+	}
+
+	return result, nil
+}
+
+// GetDiscovery invokes getDiscovery operation.
+//
+// 登录与信任这个环境所需的信息，不需要认证。客户端第一次读取时还不信任服务端证书：它只用响应中的
+// CA 让用户比对指纹（或与部署方给出的 CA 比对），确认后以该 CA
+// 校验证书再读一次。.
+//
+// GET /v1/discovery
+func (c *Client) GetDiscovery(ctx context.Context) (*Discovery, error) {
+	res, err := c.sendGetDiscovery(ctx)
+	return res, err
+}
+
+func (c *Client) sendGetDiscovery(ctx context.Context) (res *Discovery, err error) {
+	otelAttrs := []attribute.KeyValue{
+		otelogen.OperationID("getDiscovery"),
+		semconv.HTTPRequestMethodKey.String("GET"),
+		semconv.URLTemplateKey.String("/v1/discovery"),
+	}
+	otelAttrs = append(otelAttrs, c.cfg.Attributes...)
+
+	// Run stopwatch.
+	startTime := time.Now()
+	defer func() {
+		// Use floating point division here for higher precision (instead of Millisecond method).
+		elapsedDuration := time.Since(startTime)
+		c.duration.Record(ctx, float64(elapsedDuration)/float64(time.Millisecond), metric.WithAttributes(otelAttrs...))
+	}()
+
+	// Increment request counter.
+	c.requests.Add(ctx, 1, metric.WithAttributes(otelAttrs...))
+
+	// Start a span for this request.
+	ctx, span := c.cfg.Tracer.Start(ctx, GetDiscoveryOperation,
+		trace.WithAttributes(otelAttrs...),
+		clientSpanKind,
+	)
+	// Track stage for error reporting.
+	var stage string
+	defer func() {
+		if err != nil {
+			span.RecordError(err)
+			span.SetStatus(codes.Error, stage)
+			c.errors.Add(ctx, 1, metric.WithAttributes(otelAttrs...))
+		}
+		span.End()
+	}()
+
+	stage = "BuildURL"
+	u := uri.Clone(c.requestURL(ctx))
+	var pathParts [1]string
+	pathParts[0] = "/v1/discovery"
+	uri.AddPathParts(u, pathParts[:]...)
+
+	stage = "EncodeRequest"
+	r, err := ht.NewRequest(ctx, "GET", u)
+	if err != nil {
+		return res, errors.Wrap(err, "create request")
+	}
+
+	stage = "SendRequest"
+	resp, err := c.cfg.Client.Do(r)
+	if err != nil {
+		return res, errors.Wrap(err, "do request")
+	}
+	body := resp.Body
+	defer func() {
+		// Drain the body to EOF before closing, so the underlying
+		// connection can be reused by the Transport regardless of the
+		// response status code. See https://github.com/ogen-go/ogen/issues/1670.
+		_, _ = io.Copy(io.Discard, body)
+		_ = body.Close()
+	}()
+
+	stage = "DecodeResponse"
+	result, err := decodeGetDiscoveryResponse(resp)
 	if err != nil {
 		return res, errors.Wrap(err, "decode response")
 	}

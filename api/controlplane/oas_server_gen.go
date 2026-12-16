@@ -80,6 +80,14 @@ type Handler interface {
 	//
 	// GET /v1/projects/{project}/backends/{name}
 	GetBackend(ctx context.Context, params GetBackendParams) (*Backend, error)
+	// GetDiscovery implements getDiscovery operation.
+	//
+	// 登录与信任这个环境所需的信息，不需要认证。客户端第一次读取时还不信任服务端证书：它只用响应中的
+	// CA 让用户比对指纹（或与部署方给出的 CA 比对），确认后以该 CA
+	// 校验证书再读一次。.
+	//
+	// GET /v1/discovery
+	GetDiscovery(ctx context.Context) (*Discovery, error)
 	// GetLoadBalancer implements getLoadBalancer operation.
 	//
 	// GET /v1/projects/{project}/loadbalancers/{name}

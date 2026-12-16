@@ -82,10 +82,6 @@ func run(o *options, logger *slog.Logger) error {
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
 	ctrllog.SetLogger(logr.FromSlogHandler(logger.Handler()))
-	certificate, err := certwatcher.New(o.serving.CertFile, o.serving.KeyFile)
-	if err != nil {
-		return err
-	}
 	registry := prometheus.NewRegistry()
 	config, dns, err := o.config(registry, logger)
 	if err != nil {
@@ -93,6 +89,10 @@ func run(o *options, logger *slog.Logger) error {
 	}
 	if dns != nil {
 		defer dns.Close()
+	}
+	certificate, err := certwatcher.New(o.serving.CertFile, o.serving.KeyFile)
+	if err != nil {
+		return err
 	}
 	a, err := app.New(ctx, config)
 	if err != nil {

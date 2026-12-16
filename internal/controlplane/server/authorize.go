@@ -34,10 +34,12 @@ var errForbidden = errors.New("permission denied")
 // rule 是操作要求的权限：调用方在 scope 上有 relation。filtered 的操作按对象过滤结果，由 handler 授权。
 // written 是写操作成功时的 HTTP 状态码（与契约一致，见单元测试），读操作为 0：写入与失败的写入都被审计。
 type rule struct {
-	relation string
-	scope    func(middleware.Parameters) (resource.Scope, error)
-	filtered bool
-	written  int
+	// anonymous：契约中 security: []，不认证、不授权、不审计。
+	anonymous bool
+	relation  string
+	scope     func(middleware.Parameters) (resource.Scope, error)
+	filtered  bool
+	written   int
 }
 
 const (
@@ -56,6 +58,8 @@ const (
 
 // rules 覆盖全部操作；没有规则的操作被拒绝（500），不会默认放行。
 var rules = map[api.OperationName]rule{
+	api.GetDiscoveryOperation: {anonymous: true},
+
 	api.ListProjectsOperation:  {filtered: true},
 	api.CreateProjectOperation: {relation: "can_create_project", scope: platform, written: created},
 	api.GetProjectOperation:    {relation: canGet, scope: project},
@@ -182,6 +186,9 @@ func (a *authorizer) middleware(req middleware.Request, next middleware.Next) (m
 	r, ok := rules[req.OperationName]
 	if !ok {
 		return middleware.Response{}, fmt.Errorf("no authorization rule for operation %s", req.OperationName)
+	}
+	if r.anonymous {
+		return next(req)
 	}
 	p, err := principal(req.Context)
 	if err != nil {

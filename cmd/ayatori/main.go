@@ -80,7 +80,7 @@ func configCmd(profile *string) *cobra.Command {
 			if _, exists := c.Profiles[name]; exists {
 				return fmt.Errorf("environment %q exists; remove it first", name)
 			}
-			p, err := ayatoriclient.Discover(cmd.Context(), args[1], func(ca ayatoriclient.CA) error {
+			p, err := ayatoriclient.Discover(cmd.Context(), args[1], func(ca sdk.CA) error {
 				return confirmCA(cmd, ca, fingerprint)
 			})
 			if err != nil {
@@ -221,7 +221,7 @@ func configCmd(profile *string) *cobra.Command {
 	return cmd
 }
 
-func confirmCA(cmd *cobra.Command, ca ayatoriclient.CA, expected string) error {
+func confirmCA(cmd *cobra.Command, ca sdk.CA, expected string) error {
 	if expected != "" {
 		if !strings.EqualFold(expected, ca.Fingerprint) {
 			return fmt.Errorf("server CA fingerprint %s does not match --ca-fingerprint", ca.Fingerprint)
