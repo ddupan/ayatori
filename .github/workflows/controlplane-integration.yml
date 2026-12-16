@@ -8,6 +8,7 @@ on:
       - 'internal/controlplane/**'
       - 'cmd/ayatori-controlplane/**'
       - 'controlplanetest/**'
+      - 'sdk/**'
       - 'internal/ayatoriclient/**'
       - 'internal/testenv/**'
       - 'hack/integration-test.sh'
