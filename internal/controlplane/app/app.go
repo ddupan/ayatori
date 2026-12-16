@@ -33,6 +33,8 @@ type Config struct {
 	Authentication authn.Config
 	// Admins 是始终拥有全部权限的主体（如 group:ayatori-admins），见 server.Options。
 	Admins []string
+	// DiscoveryCA 是发现信息中公布的服务端证书 CA（PEM）；服务端证书由系统信任的 CA 签发时为空。
+	DiscoveryCA []byte
 	// AuditRetention 是审计记录的保留期，默认 400 天（同 GCP 的 Admin Activity 审计日志）。
 	AuditRetention time.Duration
 	Logger         *slog.Logger
@@ -93,8 +95,13 @@ func New(ctx context.Context, config Config) (*App, error) {
 		a.Close()
 		return nil, err
 	}
+	discovery := server.Discovery{ClientID: config.Authentication.Audience, CA: config.DiscoveryCA}
+	if config.Authentication.Users != nil {
+		discovery.Issuer = config.Authentication.Users.URL
+	}
 	if a.Handler, err = server.New(resources, a.changes, server.Options{
-		Authenticator: authenticator, Authorizer: engine, Projection: a.projector, Admins: config.Admins, Logger: config.Logger,
+		Authenticator: authenticator, Authorizer: engine, Projection: a.projector, Admins: config.Admins,
+		Discovery: discovery, Logger: config.Logger,
 	}); err != nil {
 		a.Close()
 		return nil, err

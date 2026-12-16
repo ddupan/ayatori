@@ -10,7 +10,7 @@ import (
 )
 
 // 契约中的每个操作都有授权规则，且没有多余的规则：缺少规则的操作在运行时被拒绝，这里在合并前发现。
-// 写操作的规则带有契约中的成功状态码。
+// 写操作的规则带有契约中的成功状态码。不认证的规则恰好对应契约中 security: [] 的操作。
 func TestEveryOperationHasAnAuthorizationRule(t *testing.T) {
 	raw, err := os.ReadFile("../../../api/controlplane/openapi.yaml")
 	if err != nil {
@@ -47,6 +47,10 @@ func TestEveryOperationHasAnAuthorizationRule(t *testing.T) {
 						want = n
 					}
 				}
+			}
+			security, declared := fields["security"].([]any)
+			if anonymous := declared && len(security) == 0; r.anonymous != anonymous {
+				t.Errorf("%s: anonymous = %t, contract says %t", name, r.anonymous, anonymous)
 			}
 			if r.written != want {
 				t.Errorf("%s: written = %d, contract says %d", name, r.written, want)

@@ -160,6 +160,11 @@ Subscribe(kind, fromRevision) → 有序事件流 | ErrRevisionTooOld（客户�
     的 OIDC discovery：ADR-0021 否决 JWT-SVID 的理由（SPIRE 在 Kubernetes 中，控制面将来可能运行在计算后端管理
     的机器上，形成循环依赖）由此消除，剩下的依赖是本机的 SPIRE agent。签发方或 agent 不可达都不阻塞启动
     （与 kube-apiserver 的结构化认证配置相同），此时请求得到 503 而不是 401：token 无法验证不是调用方的错。
+  - 发现（取代 `kube-public/ayatori-login`，维护者选择）：`GET /v1/discovery` 是唯一不认证的操作，公布 issuer、
+    clientID 与服务端证书的 CA；客户端的流程同 ADR-0027（先不校验证书读取 CA，比对指纹或部署方给出的 CA，再以它
+    校验证书读取），见 `sdk.Discover`。CA 由部署方以 `--discovery-ca-file` 给出：服务端证书链通常不含根，取链中
+    最后一张可能公布的是中间证书。放在版本化的 API 中而不是 `/.well-known/`，契约中的 `security: []` 即是匿名
+    操作的唯一来源，授权规则与之核对。
 - 授权：嵌入 OpenFGA 作为求值引擎（`internal/controlplane/authz`，模型 `model.fga`）。依据：维护者讨论
   （"openfga 的模型可能是对的""与其搞 k8s 的 rbac model 不如同时也研究一下主流 cloud 的 model""如果我们接受
   最终一致性呢？"），以及对 AWS、GCP、Azure、OpenStack、Proxmox VE 授权模型的调研。

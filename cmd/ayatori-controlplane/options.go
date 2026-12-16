@@ -1,6 +1,9 @@
 package main
 
 import (
+	"bytes"
+	"crypto/x509"
+	"encoding/pem"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -99,8 +102,13 @@ func (o *options) config(registry prometheus.Registerer, logger *slog.Logger) (a
 	if err != nil {
 		return app.Config{}, nil, err
 	}
+	discoveryCA, err := o.serving.discoveryCA()
+	if err != nil {
+		return app.Config{}, nil, err
+	}
 	config := app.Config{DSN: o.database.URL, Pool: address.Pool{Prefix: o.loadBalancer.VIPPool.Prefix},
-		Authentication: authentication, Admins: o.authorization.Admins, AuditRetention: o.audit.Retention, Logger: logger}
+		Authentication: authentication, DiscoveryCA: discoveryCA, Admins: o.authorization.Admins,
+		AuditRetention: o.audit.Retention, Logger: logger}
 	config.Projection.Metrics = registry
 	dns, err := o.loadBalancer.dns(logger)
 	if err != nil {
@@ -117,6 +125,8 @@ type servingOptions struct {
 	SecurePort  int
 	CertFile    string
 	KeyFile     string
+	// DiscoveryCAFile 是发现信息中公布的 CA。
+	DiscoveryCAFile string
 }
 
 func (s *servingOptions) addFlags(fs *pflag.FlagSet) {
@@ -124,6 +134,28 @@ func (s *servingOptions) addFlags(fs *pflag.FlagSet) {
 	fs.IntVar(&s.SecurePort, "secure-port", s.SecurePort, "以 HTTPS 提供 API 的端口")
 	fs.StringVar(&s.CertFile, "tls-cert-file", s.CertFile, "服务端证书（PEM，可含中间证书）；文件变化后新连接使用新证书")
 	fs.StringVar(&s.KeyFile, "tls-private-key-file", s.KeyFile, "与 --tls-cert-file 对应的私钥（PEM）")
+	fs.StringVar(&s.DiscoveryCAFile, "discovery-ca-file", s.DiscoveryCAFile,
+		"在发现信息（GET /v1/discovery）中公布的服务端证书 CA（PEM），客户端确认其指纹后信任它；"+
+			"服务端证书由系统信任的 CA 签发时不需要")
+}
+
+// discoveryCA 读取 --discovery-ca-file：只含 CA 证书的 PEM。
+func (s *servingOptions) discoveryCA() ([]byte, error) {
+	if s.DiscoveryCAFile == "" {
+		return nil, nil
+	}
+	data, err := os.ReadFile(s.DiscoveryCAFile)
+	if err != nil {
+		return nil, fmt.Errorf("--discovery-ca-file: %w", err)
+	}
+	block, rest := pem.Decode(data)
+	if block == nil || block.Type != "CERTIFICATE" || len(bytes.TrimSpace(rest)) != 0 {
+		return nil, fmt.Errorf("--discovery-ca-file %s: want one PEM certificate", s.DiscoveryCAFile)
+	}
+	if cert, err := x509.ParseCertificate(block.Bytes); err != nil || !cert.IsCA {
+		return nil, fmt.Errorf("--discovery-ca-file %s: not a CA certificate", s.DiscoveryCAFile)
+	}
+	return data, nil
 }
 
 func (s *servingOptions) address() string {

@@ -19,6 +19,7 @@ const (
 	DeleteProjectOperation                    OperationName = "DeleteProject"
 	DeleteProjectRoleBindingOperation         OperationName = "DeleteProjectRoleBinding"
 	GetBackendOperation                       OperationName = "GetBackend"
+	GetDiscoveryOperation                     OperationName = "GetDiscovery"
 	GetLoadBalancerOperation                  OperationName = "GetLoadBalancer"
 	GetLoadBalancerHostOperation              OperationName = "GetLoadBalancerHost"
 	GetPlatformRoleBindingOperation           OperationName = "GetPlatformRoleBinding"

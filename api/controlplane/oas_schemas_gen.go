@@ -1049,6 +1049,46 @@ type DeleteProjectNoContent struct{}
 // DeleteProjectRoleBindingNoContent is response for DeleteProjectRoleBinding operation.
 type DeleteProjectRoleBindingNoContent struct{}
 
+// Ref: #/components/schemas/Discovery
+type Discovery struct {
+	// 人登录的 OIDC issuer；环境不接受人的登录时省略。.
+	Issuer OptString `json:"issuer"`
+	// 环境的 clientID，也是 token 的 audience。.
+	ClientID string `json:"clientID"`
+	// 服务端证书的 CA（PEM）；服务端证书由系统信任的 CA 签发时省略。.
+	CertificateAuthority OptString `json:"certificateAuthority"`
+}
+
+// GetIssuer returns the value of Issuer.
+func (s *Discovery) GetIssuer() OptString {
+	return s.Issuer
+}
+
+// GetClientID returns the value of ClientID.
+func (s *Discovery) GetClientID() string {
+	return s.ClientID
+}
+
+// GetCertificateAuthority returns the value of CertificateAuthority.
+func (s *Discovery) GetCertificateAuthority() OptString {
+	return s.CertificateAuthority
+}
+
+// SetIssuer sets the value of Issuer.
+func (s *Discovery) SetIssuer(val OptString) {
+	s.Issuer = val
+}
+
+// SetClientID sets the value of ClientID.
+func (s *Discovery) SetClientID(val string) {
+	s.ClientID = val
+}
+
+// SetCertificateAuthority sets the value of CertificateAuthority.
+func (s *Discovery) SetCertificateAuthority(val OptString) {
+	s.CertificateAuthority = val
+}
+
 type Duration time.Duration
 
 // Ref: #/components/schemas/Endpoint
