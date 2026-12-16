@@ -7,6 +7,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -33,7 +34,7 @@ type SPIRE struct {
 	socket      string
 	federated   []*SPIRE
 	// workload 是经 Workload API 取 JWT-SVID 的调用方的 SPIFFE ID；为空时不签发。
-	workload string
+	workload atomic.Pointer[string]
 }
 
 func NewSPIRE(t *testing.T, trustDomain string) *SPIRE {
@@ -74,7 +75,7 @@ func (s *SPIRE) Socket() string { return "unix://" + s.socket }
 
 // Attest 让经 Workload API 取 JWT-SVID 的调用方得到 id 这个身份，同 SPIRE 为本机 workload 登记了条目。
 // 在 Serve 之前调用。
-func (s *SPIRE) Attest(id string) { s.workload = id }
+func (s *SPIRE) Attest(id string) { s.workload.Store(&id) }
 
 // Federate 让 Workload API 同时公布 other 的 bundle，同 SPIRE 联邦了另一个信任域。在 Serve 之前调用。
 func (s *SPIRE) Federate(other *SPIRE) { s.federated = append(s.federated, other) }
@@ -113,14 +114,15 @@ func (w workloadAPI) FetchJWTSVID(ctx context.Context, req *workload.JWTSVIDRequ
 	if md, _ := metadata.FromIncomingContext(ctx); len(md.Get("workload.spiffe.io")) == 0 {
 		return nil, status.Error(codes.InvalidArgument, "missing security header")
 	}
-	if w.s.workload == "" || len(req.Audience) != 1 {
+	id := w.s.workload.Load()
+	if id == nil || *id == "" || len(req.Audience) != 1 {
 		return nil, status.Error(codes.PermissionDenied, "no identity issued")
 	}
-	token, err := signClaims(w.s.signer, "", Claims{Subject: w.s.workload, Audience: req.Audience[0], Expiry: time.Now().Add(time.Hour)})
+	token, err := signClaims(w.s.signer, "", Claims{Subject: *id, Audience: req.Audience[0], Expiry: time.Now().Add(time.Hour)})
 	if err != nil {
 		return nil, status.Error(codes.Internal, err.Error())
 	}
-	return &workload.JWTSVIDResponse{Svids: []*workload.JWTSVID{{SpiffeId: w.s.workload, Svid: token}}}, nil
+	return &workload.JWTSVIDResponse{Svids: []*workload.JWTSVID{{SpiffeId: *id, Svid: token}}}, nil
 }
 
 func (w workloadAPI) FetchJWTBundles(_ *workload.JWTBundlesRequest, stream grpc.ServerStreamingServer[workload.JWTBundlesResponse]) error {

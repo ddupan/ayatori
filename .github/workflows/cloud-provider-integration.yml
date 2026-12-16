@@ -8,6 +8,7 @@ on:
       - 'internal/cloudprovider/**'
       - 'cmd/cloud-provider/**'
       - 'internal/ayatoriclient/**'
+      - 'sdk/**'
       - 'internal/loadbalancer/controller/**'
       - 'internal/loadbalancer/agent/**'
       - 'deploy/flux/loadbalancer/cloud-provider-rbac.yaml'

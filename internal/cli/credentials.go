@@ -32,7 +32,10 @@ func NewProfile(e ayatoriclient.Profile, auth string) sdk.Profile {
 
 // Token 返回连接 apiserver 用的 bearer token。profile 指定了方法就只用它；否则依次：
 //  1. 已保存的登录（人显式 `ayatori login`，优先于机器的环境身份；过期时报错而不换身份）；
-//  2. 机器身份（ayatoriclient.MachineToken）。
+//  2. 机器身份（sdk.SPIFFE）。
+//
+// 与 sdk.Store.Profile 的选择相同，但用调用方给出的 p 而不读配置文件；CLI 改用原生 API（ADR-0029 迁移
+// 第 5 步）后由后者取代。
 //
 // audience 都是环境的 audience（发现信息里的 clientID），apiserver 对每个 issuer 只认它。
 func (s Store) Token(ctx context.Context, name string, p sdk.Profile) (string, error) {
@@ -40,7 +43,7 @@ func (s Store) Token(ctx context.Context, name string, p sdk.Profile) (string, e
 	case sdk.AuthOIDC:
 		return s.IDToken(ctx, name, p)
 	case sdk.AuthSPIFFE:
-		return ayatoriclient.SPIFFEToken(ctx, Environment(p))
+		return sdk.SPIFFE("").Token(ctx, sdk.Environment{ClientID: p.ClientID})
 	case "":
 	default:
 		return "", fmt.Errorf("environment %s: unknown auth method %q", name, p.Auth)
@@ -48,8 +51,8 @@ func (s Store) Token(ctx context.Context, name string, p sdk.Profile) (string, e
 	if s.LoggedIn(name) {
 		return s.IDToken(ctx, name, p)
 	}
-	token, err := ayatoriclient.MachineToken(ctx, Environment(p))
-	if errors.Is(err, ayatoriclient.ErrNoMachineIdentity) {
+	token, err := sdk.SPIFFE("").Token(ctx, sdk.Environment{ClientID: p.ClientID})
+	if errors.Is(err, sdk.ErrNoMachineIdentity) {
 		return "", fmt.Errorf("%w to %s: no saved login and no machine identity; run `ayatori login`", sdk.ErrNotLoggedIn, name)
 	}
 	return token, err
