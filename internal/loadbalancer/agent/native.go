@@ -13,9 +13,9 @@ import (
 	"time"
 
 	api "go.ddupan.top/ayatori/api/controlplane"
-	"go.ddupan.top/ayatori/internal/ayatoriclient"
 	"go.ddupan.top/ayatori/internal/loadbalancer/domain/address"
 	"go.ddupan.top/ayatori/internal/loadbalancer/domain/loadbalancer"
+	"go.ddupan.top/ayatori/sdk"
 )
 
 const (
@@ -68,7 +68,7 @@ func newNativePlane(config Config, logger *slog.Logger) (*nativePlane, error) {
 type spiffeBearer string
 
 func (b spiffeBearer) Bearer(ctx context.Context, _ api.OperationName) (api.Bearer, error) {
-	token, err := ayatoriclient.SPIFFEToken(ctx, ayatoriclient.Profile{ClientID: string(b)})
+	token, err := sdk.SPIFFE("").Token(ctx, sdk.Environment{ClientID: string(b)})
 	return api.Bearer{Token: token}, err
 }
 

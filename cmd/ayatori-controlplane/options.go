@@ -18,11 +18,11 @@ import (
 	"github.com/spf13/pflag"
 	cliflag "k8s.io/component-base/cli/flag"
 
-	"go.ddupan.top/ayatori/internal/ayatoriclient"
 	"go.ddupan.top/ayatori/internal/controlplane/app"
 	"go.ddupan.top/ayatori/internal/controlplane/authn"
 	"go.ddupan.top/ayatori/internal/controlplane/dnsplugin"
 	"go.ddupan.top/ayatori/internal/loadbalancer/domain/address"
+	"go.ddupan.top/ayatori/sdk"
 )
 
 // envPrefix 前缀的环境变量对应同名参数：--database-url 即 AYATORI_DATABASE_URL。参数优先。
@@ -205,7 +205,7 @@ func (a *authenticationOptions) config() (authn.Config, error) {
 		}
 	}
 	if a.SPIFFETrustDomain != "" {
-		config.Workloads = &authn.Workloads{Socket: ayatoriclient.SPIFFEEndpoint(), TrustDomain: a.SPIFFETrustDomain}
+		config.Workloads = &authn.Workloads{Socket: sdk.SPIFFEEndpoint(), TrustDomain: a.SPIFFETrustDomain}
 	}
 	return config, nil
 }

@@ -10,6 +10,7 @@ on:
       - 'internal/loadbalancer/**'
       - 'internal/controlplane/**'
       - 'internal/ayatoriclient/**'
+      - 'sdk/**'
       - 'cmd/lb-agent/**'
       - 'internal/testenv/**'
       - 'hack/integration-test.sh'
