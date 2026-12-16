@@ -408,6 +408,16 @@ func TestHostDeletionPurgesAndEndsTheWatch(t *testing.T) {
 	}
 	expectEnded(t, s)
 	expectEnded(t, late)
+
+	// 重新声明的主机是新的集合：旧主机的 revision 不能作为起点，否则漏掉新主机已有的分配。
+	declareHost(t, c, lb1, lb1Agent)
+	_, err := startAssignments(t, c, lb1, listed.Revision)
+	wantStatus(t, err, http.StatusGone)
+	relisted := mustAssignments(t, c, lb1)
+	if relisted.Purge || len(relisted.Items) != 2 {
+		t.Fatalf("assignments of the declared host: %+v", relisted)
+	}
+	watchAssignments(t, c, relisted.Revision)
 }
 
 func TestRevokedAdminStopsReceivingAssignments(t *testing.T) {

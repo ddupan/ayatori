@@ -24,6 +24,8 @@ type LoadBalancerHost struct {
 	Status LoadBalancerHostStatus `json:"status"`
 	// Agent 在读取时按心跳算出，不是对象的状态，不进入变更记录。
 	Agent HostAgent `json:"-"`
+	// Created 是主机创建时的 revision：同名重建的主机是新的集合，assignments 的 watch 不能从它之前开始。
+	Created store.Revision `json:"-"`
 }
 
 type LoadBalancerHostSpec struct {
@@ -92,12 +94,12 @@ type HostAgent struct {
 	Connected bool
 }
 
-var loadBalancerHostColumns = fmt.Sprintf(`name, uid, revision, created_at, deletion_requested_at, agent, status,
-	last_seen, coalesce(last_seen > now() - make_interval(secs => %d), false)`, int(AgentStaleAfter.Seconds()))
+var loadBalancerHostColumns = fmt.Sprintf(`name, uid, revision, created_revision, created_at, deletion_requested_at, agent,
+	status, last_seen, coalesce(last_seen > now() - make_interval(secs => %d), false)`, int(AgentStaleAfter.Seconds()))
 
 func scanLoadBalancerHost(row pgx.CollectableRow) (LoadBalancerHost, error) {
 	var h LoadBalancerHost
-	err := row.Scan(&h.Meta.Name, &h.Meta.UID, &h.Meta.Revision, &h.Meta.CreatedAt, &h.Meta.DeletionRequestedAt,
+	err := row.Scan(&h.Meta.Name, &h.Meta.UID, &h.Meta.Revision, &h.Created, &h.Meta.CreatedAt, &h.Meta.DeletionRequestedAt,
 		&h.Spec.Agent, &h.Status, &h.Agent.LastSeen, &h.Agent.Connected)
 	return h, err
 }
@@ -112,7 +114,7 @@ func (s *Store) CreateLoadBalancerHost(ctx context.Context, name string, spec Lo
 	}
 	var h LoadBalancerHost
 	err := s.write(ctx, func(tx *store.Tx) error {
-		rows, err := tx.Query(ctx, `INSERT INTO load_balancer_hosts (name, revision, agent) VALUES ($1, $2, $3)
+		rows, err := tx.Query(ctx, `INSERT INTO load_balancer_hosts (name, revision, created_revision, agent) VALUES ($1, $2, $2, $3)
 			RETURNING `+loadBalancerHostColumns, name, tx.Revision(), spec.Agent)
 		if err != nil {
 			return err
