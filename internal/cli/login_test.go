@@ -47,21 +47,21 @@ func TestLoginAgainstAPIServer(t *testing.T) {
 	ctx := context.WithValue(t.Context(), oauth2.HTTPClient, issuer.Client())
 
 	t.Run("a CA the user does not trust stops discovery", func(t *testing.T) {
-		_, err := ayatoriclient.Discover(ctx, server.url, func(ayatoriclient.CA) error { return errors.New("no") })
+		_, err := ayatoriclient.Discover(ctx, server.url, func(sdk.CA) error { return errors.New("no") })
 		if err == nil || err.Error() != "no" {
 			t.Fatalf("Discover = %v, want the trust error", err)
 		}
 	})
 
 	t.Run("unattended callers trust only the configured CA", func(t *testing.T) {
-		trust, err := ayatoriclient.TrustCA(server.caPEM)
+		trust, err := sdk.TrustCA(server.caPEM)
 		if err != nil {
 			t.Fatal(err)
 		}
 		if _, err := ayatoriclient.Discover(ctx, server.url, trust); err != nil {
 			t.Errorf("Discover with the server's CA = %v", err)
 		}
-		other, err := ayatoriclient.TrustCA(issuer.caPEM)
+		other, err := sdk.TrustCA(issuer.caPEM)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -72,10 +72,10 @@ func TestLoginAgainstAPIServer(t *testing.T) {
 
 	var p sdk.Profile
 	t.Run("discovery pins the published CA after its fingerprint is confirmed", func(t *testing.T) {
-		var seen ayatoriclient.CA
+		var seen sdk.CA
 		var err error
 		var discovered ayatoriclient.Profile
-		discovered, err = ayatoriclient.Discover(ctx, server.url+"/", func(ca ayatoriclient.CA) error { seen = ca; return nil })
+		discovered, err = ayatoriclient.Discover(ctx, server.url+"/", func(ca sdk.CA) error { seen = ca; return nil })
 		p = NewProfile(discovered, "")
 		if err != nil {
 			t.Fatal(err)

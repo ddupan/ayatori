@@ -16,7 +16,7 @@ import (
 // MachineConfig 是无人值守调用方的连接：只信任部署方给出的 CA（pinned，PEM）读取 server 的发现信息，
 // 以机器身份认证。
 func MachineConfig(ctx context.Context, server string, pinned []byte) (*rest.Config, error) {
-	trust, err := TrustCA(pinned)
+	trust, err := sdk.TrustCA(pinned)
 	if err != nil {
 		return nil, err
 	}
