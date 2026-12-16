@@ -228,9 +228,10 @@ Attachment，不阻塞其他 Host。外部系统没有 watch，Reconciler 以固
 - 配置了 `controlPlane` 时改为加入 native 控制面（ADR-0029），与 `credentialsDir`、`kubeconfig` 互斥，
   需要 `dataPlane`；Kubernetes 控制面的实现在 ADR-0029 迁移第 5 步删除。以本机 SPIRE agent 签发、audience
   为 `controlPlane.audience` 的 JWT-SVID 认证（Workload API 取 `SPIFFE_ENDPOINT_SOCKET`，缺省
-  `/run/spire/agent-sockets/spire-agent.sock`），不注册 Node、不续约 Lease。list `nodeName` 这台主机的分配后
-  从 list 的 revision watch；流中断（包括 410、权限尚未生效的 403、主机尚未声明或已移除的 404）后退避
-  重新 list，第一次 list 成功之前不清理任何配置，之后控制面不可达时保留最后读到的分配。本机配置与分配
+  `/run/spire/agent-sockets/spire-agent.sock`），不注册 Node、不续约 Lease。`controlPlane.url` 须为 https。
+  list `nodeName` 这台主机的分配后从 list 的 revision watch；流中断（包括权限尚未生效的 403、主机尚未声明
+  或已移除的 404）后退避，从最后收到的 revision 继续 watch，起点过期或主机已重建（410）时重新 list。第一次
+  list 成功之前不清理任何配置，之后控制面不可达时保留最后读到的分配。本机配置与分配
   一致时原样报告分配的 `digest`。本机收敛成功一轮后才写 status 与发心跳（每 20 秒，同时重写 status；
   status 变化时立即写）：在此之前空的报告会被当作本机已没有配置，主机显示失联则保留 VIP。收到 PURGE
   时清空本机配置后报告 `purged`。

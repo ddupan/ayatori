@@ -293,8 +293,9 @@ LB 主机（`/v1/platform/loadbalancerhosts`）属于平台。status 的内容�
   中的主机也参与：清空本机配置之前它仍可能宣告 VIP（CRD 实现中不参与）。失联的主机同样阻止释放，由平台 admin
   强制移除主机解除。收敛循环不订阅主机的变更，删除中的对象按复查间隔重新判定。
 - lb-agent：在 agent 中抽出控制面端口（`Desired` 与 `Run`），Kubernetes 与 native 两个实现由本地配置选择，
-  收敛与报告的逻辑共用。native 实现 list 后 watch 分配，任何中断都退避后重新 list（生成的客户端只重连一次：
-  默认无限重连、4xx 也重试）；第一次 list 成功前不清理配置。本机配置一致时原样报告分配给出的摘要：分配中
+  收敛与报告的逻辑共用。native 实现以 `sdk` 的 `FollowLoadBalancerHostAssignments` 跟随分配（reflector 式：
+  中断后退避，从最后收到的 revision 继续 watch，410 时重新 list）；第一次 list 成功前不清理配置。主机移除后
+  同名重建是新的集合，从旧主机的 revision 开始的 watch 返回 410：否则续传收不到新主机已有的分配。本机配置一致时原样报告分配给出的摘要：分配中
   补上了缺省值（HTTP 检查的期望状态码），agent 按分配重新计算会得到不同的摘要。agent 在本机收敛成功一轮
   之前不写 status、不发心跳：控制面把空报告当作已没有配置，失联则保留 VIP。
 
