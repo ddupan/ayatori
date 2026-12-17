@@ -13,6 +13,8 @@ on:
       - 'internal/testenv/**'
       - 'hack/integration-test.sh'
       - 'hack/aside/**'
+      # 依赖升级（含 k8s.io，envtest 版本随之变化）也要重跑：A 侧对照记录的是特定 Kubernetes 版本的行为。
+      - 'go.mod'
       - '.github/workflows/controlplane-integration.yml'
       - '.github/actions/setup-go/**'
   workflow_dispatch:
