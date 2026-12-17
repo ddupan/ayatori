@@ -13,13 +13,13 @@ import (
 	"go.ddupan.top/ayatori/internal/controlplane/store"
 )
 
-// Backend 是一组后端成员及与它们说话的方式，被同项目 LoadBalancer 的端口按名称引用（ADR-0018）。
-type Backend struct {
-	Meta Meta        `json:"metadata"`
-	Spec BackendSpec `json:"spec"`
+// LoadBalancerBackend 是一组后端成员及与它们说话的方式，被同项目 LoadBalancer 的端口按名称引用（ADR-0018）。
+type LoadBalancerBackend struct {
+	Meta Meta                    `json:"metadata"`
+	Spec LoadBalancerBackendSpec `json:"spec"`
 }
 
-type BackendSpec struct {
+type LoadBalancerBackendSpec struct {
 	Endpoints     []Endpoint    `json:"endpoints"`
 	ProxyProtocol ProxyProtocol `json:"proxyProtocol"`
 	DrainTimeout  time.Duration `json:"drainTimeout"`
@@ -61,7 +61,7 @@ type HealthCheck struct {
 
 var dnsName = regexp.MustCompile(`^[a-z0-9]([-a-z0-9]*[a-z0-9])?(\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*$`)
 
-func (spec BackendSpec) validate() error {
+func (spec LoadBalancerBackendSpec) validate() error {
 	var p problems
 	seen := map[Endpoint]bool{}
 	for _, e := range spec.Endpoints {
@@ -92,59 +92,61 @@ func (spec BackendSpec) validate() error {
 	return p.err()
 }
 
-const backendColumns = `project, name, uid, revision, generation, created_at, spec`
+const loadBalancerBackendColumns = `project, name, uid, revision, generation, created_at, spec`
 
-func scanBackend(row pgx.CollectableRow) (Backend, error) {
-	var b Backend
+func scanLoadBalancerBackend(row pgx.CollectableRow) (LoadBalancerBackend, error) {
+	var b LoadBalancerBackend
 	err := row.Scan(&b.Meta.Project, &b.Meta.Name, &b.Meta.UID, &b.Meta.Revision, &b.Meta.Generation,
 		&b.Meta.CreatedAt, &b.Spec)
 	return b, err
 }
 
-func backendName(project, name string) string { return fmt.Sprintf("backend %s/%s", project, name) }
+func loadBalancerBackendName(project, name string) string {
+	return fmt.Sprintf("loadbalancerbackend %s/%s", project, name)
+}
 
-func (s *Store) CreateBackend(ctx context.Context, project, name string, spec BackendSpec) (Backend, error) {
+func (s *Store) CreateLoadBalancerBackend(ctx context.Context, project, name string, spec LoadBalancerBackendSpec) (LoadBalancerBackend, error) {
 	if err := spec.validate(); err != nil {
-		return Backend{}, err
+		return LoadBalancerBackend{}, err
 	}
-	var b Backend
+	var b LoadBalancerBackend
 	err := s.write(ctx, func(tx *store.Tx) error {
-		rows, err := tx.Query(ctx, `INSERT INTO backends (project, name, revision, spec) VALUES ($1, $2, $3, $4)
-			RETURNING `+backendColumns, project, name, tx.Revision(), spec)
+		rows, err := tx.Query(ctx, `INSERT INTO load_balancer_backends (project, name, revision, spec) VALUES ($1, $2, $3, $4)
+			RETURNING `+loadBalancerBackendColumns, project, name, tx.Revision(), spec)
 		if err != nil {
 			return err
 		}
-		if b, err = pgx.CollectExactlyOneRow(rows, scanBackend); err != nil {
+		if b, err = pgx.CollectExactlyOneRow(rows, scanLoadBalancerBackend); err != nil {
 			return err
 		}
-		return record(tx, KindBackend, store.Added, b.Meta.key(), b)
+		return record(tx, KindLoadBalancerBackend, store.Added, b.Meta.key(), b)
 	})
-	if constraint(err, uniqueViolation) == "backends_pkey" {
-		return b, fmt.Errorf("%s: %w", backendName(project, name), ErrAlreadyExists)
+	if constraint(err, uniqueViolation) == "load_balancer_backends_pkey" {
+		return b, fmt.Errorf("%s: %w", loadBalancerBackendName(project, name), ErrAlreadyExists)
 	}
 	return b, projectMissing(err, project)
 }
 
-func (s *Store) GetBackend(ctx context.Context, project, name string) (Backend, error) {
-	return get(ctx, s.db, scanBackend, backendName(project, name),
-		`SELECT `+backendColumns+` FROM backends WHERE project = $1 AND name = $2`, project, name)
+func (s *Store) GetLoadBalancerBackend(ctx context.Context, project, name string) (LoadBalancerBackend, error) {
+	return get(ctx, s.db, scanLoadBalancerBackend, loadBalancerBackendName(project, name),
+		`SELECT `+loadBalancerBackendColumns+` FROM load_balancer_backends WHERE project = $1 AND name = $2`, project, name)
 }
 
-func (s *Store) ListBackends(ctx context.Context, project string) ([]Backend, store.Revision, error) {
-	return list(ctx, s.db, scanBackend,
-		`SELECT `+backendColumns+` FROM backends WHERE project = $1 ORDER BY name`, project)
+func (s *Store) ListLoadBalancerBackends(ctx context.Context, project string) ([]LoadBalancerBackend, store.Revision, error) {
+	return list(ctx, s.db, scanLoadBalancerBackend,
+		`SELECT `+loadBalancerBackendColumns+` FROM load_balancer_backends WHERE project = $1 ORDER BY name`, project)
 }
 
-// ReplaceBackend 整体替换 spec。spec 不变时不写入，revision 与 generation 保持不变。
-func (s *Store) ReplaceBackend(ctx context.Context, project, name string, spec BackendSpec,
-	ifMatch *store.Revision) (Backend, error) {
+// ReplaceLoadBalancerBackend 整体替换 spec。spec 不变时不写入，revision 与 generation 保持不变。
+func (s *Store) ReplaceLoadBalancerBackend(ctx context.Context, project, name string, spec LoadBalancerBackendSpec,
+	ifMatch *store.Revision) (LoadBalancerBackend, error) {
 	if err := spec.validate(); err != nil {
-		return Backend{}, err
+		return LoadBalancerBackend{}, err
 	}
-	var b Backend
+	var b LoadBalancerBackend
 	err := s.write(ctx, func(tx *store.Tx) error {
-		current, err := lock(ctx, tx, scanBackend, backendName(project, name),
-			`SELECT `+backendColumns+` FROM backends WHERE project = $1 AND name = $2`, project, name)
+		current, err := lock(ctx, tx, scanLoadBalancerBackend, loadBalancerBackendName(project, name),
+			`SELECT `+loadBalancerBackendColumns+` FROM load_balancer_backends WHERE project = $1 AND name = $2`, project, name)
 		if err != nil {
 			return err
 		}
@@ -155,34 +157,34 @@ func (s *Store) ReplaceBackend(ctx context.Context, project, name string, spec B
 			b = current
 			return err
 		}
-		rows, err := tx.Query(ctx, `UPDATE backends SET spec = $3, revision = $4, generation = generation + 1
-			WHERE project = $1 AND name = $2 RETURNING `+backendColumns, project, name, spec, tx.Revision())
+		rows, err := tx.Query(ctx, `UPDATE load_balancer_backends SET spec = $3, revision = $4, generation = generation + 1
+			WHERE project = $1 AND name = $2 RETURNING `+loadBalancerBackendColumns, project, name, spec, tx.Revision())
 		if err != nil {
 			return err
 		}
-		if b, err = pgx.CollectExactlyOneRow(rows, scanBackend); err != nil {
+		if b, err = pgx.CollectExactlyOneRow(rows, scanLoadBalancerBackend); err != nil {
 			return err
 		}
-		return record(tx, KindBackend, store.Modified, b.Meta.key(), b)
+		return record(tx, KindLoadBalancerBackend, store.Modified, b.Meta.key(), b)
 	})
 	return b, err
 }
 
-// DeleteBackend 立即删除：Backend 没有外部占用，引用它的端口随后拒绝连接。
-func (s *Store) DeleteBackend(ctx context.Context, project, name string, ifMatch *store.Revision) error {
+// DeleteLoadBalancerBackend 立即删除：LoadBalancerBackend 没有外部占用，引用它的端口随后拒绝连接。
+func (s *Store) DeleteLoadBalancerBackend(ctx context.Context, project, name string, ifMatch *store.Revision) error {
 	err := s.write(ctx, func(tx *store.Tx) error {
-		b, err := lock(ctx, tx, scanBackend, backendName(project, name),
-			`SELECT `+backendColumns+` FROM backends WHERE project = $1 AND name = $2`, project, name)
+		b, err := lock(ctx, tx, scanLoadBalancerBackend, loadBalancerBackendName(project, name),
+			`SELECT `+loadBalancerBackendColumns+` FROM load_balancer_backends WHERE project = $1 AND name = $2`, project, name)
 		if err != nil {
 			return err
 		}
 		if err := checkRevision(ifMatch, b.Meta.Revision); err != nil {
 			return err
 		}
-		if _, err := tx.Exec(ctx, `DELETE FROM backends WHERE project = $1 AND name = $2`, project, name); err != nil {
+		if _, err := tx.Exec(ctx, `DELETE FROM load_balancer_backends WHERE project = $1 AND name = $2`, project, name); err != nil {
 			return err
 		}
-		return record(tx, KindBackend, store.Deleted, b.Meta.key(), b)
+		return record(tx, KindLoadBalancerBackend, store.Deleted, b.Meta.key(), b)
 	})
 	return err
 }

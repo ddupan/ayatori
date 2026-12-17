@@ -8,10 +8,6 @@ import (
 
 // Handler handles operations described by OpenAPI v3 specification.
 type Handler interface {
-	// CreateBackend implements createBackend operation.
-	//
-	// POST /v1/projects/{project}/backends
-	CreateBackend(ctx context.Context, req *CreateBackend, params CreateBackendParams) (*Backend, error)
 	// CreateLoadBalancer implements createLoadBalancer operation.
 	//
 	// VIP 与对象在同一事务中分配：请求的地址已被占用时返回
@@ -19,6 +15,10 @@ type Handler interface {
 	//
 	// POST /v1/projects/{project}/loadbalancers
 	CreateLoadBalancer(ctx context.Context, req *CreateLoadBalancer, params CreateLoadBalancerParams) (*LoadBalancer, error)
+	// CreateLoadBalancerBackend implements createLoadBalancerBackend operation.
+	//
+	// POST /v1/projects/{project}/loadbalancerbackends
+	CreateLoadBalancerBackend(ctx context.Context, req *CreateLoadBalancerBackend, params CreateLoadBalancerBackendParams) (*LoadBalancerBackend, error)
 	// CreateLoadBalancerHost implements createLoadBalancerHost operation.
 	//
 	// 声明一台 LB 主机与它的 agent。agent 不能自行注册；一个 SPIFFE ID
@@ -42,12 +42,6 @@ type Handler interface {
 	//
 	// POST /v1/projects/{project}/rolebindings
 	CreateProjectRoleBinding(ctx context.Context, req *CreateProjectRoleBinding, params CreateProjectRoleBindingParams) (*RoleBinding, error)
-	// DeleteBackend implements deleteBackend operation.
-	//
-	// 引用它的端口随后拒绝连接。.
-	//
-	// DELETE /v1/projects/{project}/backends/{name}
-	DeleteBackend(ctx context.Context, params DeleteBackendParams) error
 	// DeleteLoadBalancer implements deleteLoadBalancer operation.
 	//
 	// 对象进入删除流程（metadata.deletionRequestedAt），DNS
@@ -55,6 +49,12 @@ type Handler interface {
 	//
 	// DELETE /v1/projects/{project}/loadbalancers/{name}
 	DeleteLoadBalancer(ctx context.Context, params DeleteLoadBalancerParams) (*LoadBalancer, error)
+	// DeleteLoadBalancerBackend implements deleteLoadBalancerBackend operation.
+	//
+	// 引用它的端口随后拒绝连接。.
+	//
+	// DELETE /v1/projects/{project}/loadbalancerbackends/{name}
+	DeleteLoadBalancerBackend(ctx context.Context, params DeleteLoadBalancerBackendParams) error
 	// DeleteLoadBalancerHost implements deleteLoadBalancerHost operation.
 	//
 	// 主机进入删除流程（metadata.deletionRequestedAt）；agent 清空本机配置后报告
@@ -76,10 +76,6 @@ type Handler interface {
 	//
 	// DELETE /v1/projects/{project}/rolebindings/{binding}
 	DeleteProjectRoleBinding(ctx context.Context, params DeleteProjectRoleBindingParams) error
-	// GetBackend implements getBackend operation.
-	//
-	// GET /v1/projects/{project}/backends/{name}
-	GetBackend(ctx context.Context, params GetBackendParams) (*Backend, error)
 	// GetDiscovery implements getDiscovery operation.
 	//
 	// 登录与信任这个环境所需的信息，不需要认证。客户端第一次读取时还不信任服务端证书：它只用响应中的
@@ -92,6 +88,10 @@ type Handler interface {
 	//
 	// GET /v1/projects/{project}/loadbalancers/{name}
 	GetLoadBalancer(ctx context.Context, params GetLoadBalancerParams) (*LoadBalancer, error)
+	// GetLoadBalancerBackend implements getLoadBalancerBackend operation.
+	//
+	// GET /v1/projects/{project}/loadbalancerbackends/{name}
+	GetLoadBalancerBackend(ctx context.Context, params GetLoadBalancerBackendParams) (*LoadBalancerBackend, error)
 	// GetLoadBalancerHost implements getLoadBalancerHost operation.
 	//
 	// 平台 admin 与该主机的 agent 可以读取。.
@@ -117,14 +117,14 @@ type Handler interface {
 	//
 	// POST /v1/platform/loadbalancerhosts/{name}:heartbeat
 	HeartbeatLoadBalancerHost(ctx context.Context, params HeartbeatLoadBalancerHostParams) error
-	// ListBackends implements listBackends operation.
+	// ListLoadBalancerBackends implements listLoadBalancerBackends operation.
 	//
-	// GET /v1/projects/{project}/backends
-	ListBackends(ctx context.Context, params ListBackendsParams) (*BackendList, error)
+	// GET /v1/projects/{project}/loadbalancerbackends
+	ListLoadBalancerBackends(ctx context.Context, params ListLoadBalancerBackendsParams) (*LoadBalancerBackendList, error)
 	// ListLoadBalancerHostAssignments implements listLoadBalancerHostAssignments operation.
 	//
 	// 主机应落地的 LoadBalancer（ADR-0022）：全部项目中未在删除的
-	// LoadBalancer，Backend 已展开。删除中的 LoadBalancer 不再分配，agent
+	// LoadBalancer，LoadBalancerBackend 已展开。删除中的 LoadBalancer 不再分配，agent
 	// 移除它的本机配置。主机删除中时 purge 为 true、没有分配：agent
 	// 清空本机配置后报告 purged。 平台 admin 与该主机的 agent 可以读取。.
 	//
@@ -166,16 +166,16 @@ type Handler interface {
 	//
 	// GET /v1/projects
 	ListProjects(ctx context.Context) (*ProjectList, error)
-	// ReplaceBackend implements replaceBackend operation.
-	//
-	// PUT /v1/projects/{project}/backends/{name}
-	ReplaceBackend(ctx context.Context, req *ReplaceBackend, params ReplaceBackendParams) (*Backend, error)
 	// ReplaceLoadBalancer implements replaceLoadBalancer operation.
 	//
 	// Address 不可变；删除中的对象不可修改（409）。.
 	//
 	// PUT /v1/projects/{project}/loadbalancers/{name}
 	ReplaceLoadBalancer(ctx context.Context, req *ReplaceLoadBalancer, params ReplaceLoadBalancerParams) (*LoadBalancer, error)
+	// ReplaceLoadBalancerBackend implements replaceLoadBalancerBackend operation.
+	//
+	// PUT /v1/projects/{project}/loadbalancerbackends/{name}
+	ReplaceLoadBalancerBackend(ctx context.Context, req *ReplaceLoadBalancerBackend, params ReplaceLoadBalancerBackendParams) (*LoadBalancerBackend, error)
 	// ReplaceLoadBalancerHostStatus implements replaceLoadBalancerHostStatus operation.
 	//
 	// Agent 报告本机事实，只有该主机的 agent
@@ -188,8 +188,8 @@ type Handler interface {
 	//
 	// 从 revision（通常取自 list）之后推送分配的变化，与 list
 	// 衔接不漏；事件是幂等的，重连后可能再次收到已经收到的 状态。一个
-	// Backend 的变化可能同时改变多个分配：同一 revision 的事件只有最后一个带
-	// id，从它重连不会跳过其余的。 主机开始删除时推送
+	// LoadBalancerBackend 的变化可能同时改变多个分配：同一 revision
+	// 的事件只有最后一个带 id，从它重连不会跳过其余的。 主机开始删除时推送
 	// PURGE，之后不再推送分配；主机移除时流结束。断线重连时 Last-Event-ID
 	// 优先于 revision。
 	// 起点已不在保留范围内，或早于主机的创建（主机移除后同名重建）时返回

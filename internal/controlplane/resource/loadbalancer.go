@@ -38,7 +38,7 @@ type LoadBalancerSpec struct {
 	Ports   []Port     `json:"ports"`
 }
 
-// Port 是 VIP 上的一个 TCP 端口；Backend 是同项目 Backend 的名称，不存在时该端口拒绝连接。
+// Port 是 VIP 上的一个 TCP 端口；LoadBalancerBackend 是同项目 LoadBalancerBackend 的名称，不存在时该端口拒绝连接。
 type Port struct {
 	Name        string        `json:"name,omitempty"`
 	Port        int32         `json:"port"`

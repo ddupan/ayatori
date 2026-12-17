@@ -131,7 +131,7 @@ func encodeWatchLoadBalancersOKEvent(event LoadBalancerEvent) (sse.Event, error)
 	return raw, nil
 }
 
-func encodeCreateBackendResponse(response *Backend, w http.ResponseWriter, span trace.Span) error {
+func encodeCreateLoadBalancerResponse(response *LoadBalancer, w http.ResponseWriter, span trace.Span) error {
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	w.WriteHeader(201)
 
@@ -144,7 +144,7 @@ func encodeCreateBackendResponse(response *Backend, w http.ResponseWriter, span 
 	return nil
 }
 
-func encodeCreateLoadBalancerResponse(response *LoadBalancer, w http.ResponseWriter, span trace.Span) error {
+func encodeCreateLoadBalancerBackendResponse(response *LoadBalancerBackend, w http.ResponseWriter, span trace.Span) error {
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	w.WriteHeader(201)
 
@@ -209,12 +209,6 @@ func encodeCreateProjectRoleBindingResponse(response *RoleBinding, w http.Respon
 	return nil
 }
 
-func encodeDeleteBackendResponse(response *DeleteBackendNoContent, w http.ResponseWriter, span trace.Span) error {
-	w.WriteHeader(204)
-
-	return nil
-}
-
 func encodeDeleteLoadBalancerResponse(response *LoadBalancer, w http.ResponseWriter, span trace.Span) error {
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	w.WriteHeader(202)
@@ -224,6 +218,12 @@ func encodeDeleteLoadBalancerResponse(response *LoadBalancer, w http.ResponseWri
 	if _, err := e.WriteTo(w); err != nil {
 		return errors.Wrap(err, "write")
 	}
+
+	return nil
+}
+
+func encodeDeleteLoadBalancerBackendResponse(response *DeleteLoadBalancerBackendNoContent, w http.ResponseWriter, span trace.Span) error {
+	w.WriteHeader(204)
 
 	return nil
 }
@@ -259,19 +259,6 @@ func encodeDeleteProjectRoleBindingResponse(response *DeleteProjectRoleBindingNo
 	return nil
 }
 
-func encodeGetBackendResponse(response *Backend, w http.ResponseWriter, span trace.Span) error {
-	w.Header().Set("Content-Type", "application/json; charset=utf-8")
-	w.WriteHeader(200)
-
-	e := new(jx.Encoder)
-	response.Encode(e)
-	if _, err := e.WriteTo(w); err != nil {
-		return errors.Wrap(err, "write")
-	}
-
-	return nil
-}
-
 func encodeGetDiscoveryResponse(response *Discovery, w http.ResponseWriter, span trace.Span) error {
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	w.WriteHeader(200)
@@ -286,6 +273,19 @@ func encodeGetDiscoveryResponse(response *Discovery, w http.ResponseWriter, span
 }
 
 func encodeGetLoadBalancerResponse(response *LoadBalancer, w http.ResponseWriter, span trace.Span) error {
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.WriteHeader(200)
+
+	e := new(jx.Encoder)
+	response.Encode(e)
+	if _, err := e.WriteTo(w); err != nil {
+		return errors.Wrap(err, "write")
+	}
+
+	return nil
+}
+
+func encodeGetLoadBalancerBackendResponse(response *LoadBalancerBackend, w http.ResponseWriter, span trace.Span) error {
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	w.WriteHeader(200)
 
@@ -356,7 +356,7 @@ func encodeHeartbeatLoadBalancerHostResponse(response *HeartbeatLoadBalancerHost
 	return nil
 }
 
-func encodeListBackendsResponse(response *BackendList, w http.ResponseWriter, span trace.Span) error {
+func encodeListLoadBalancerBackendsResponse(response *LoadBalancerBackendList, w http.ResponseWriter, span trace.Span) error {
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	w.WriteHeader(200)
 
@@ -473,7 +473,7 @@ func encodeListProjectsResponse(response *ProjectList, w http.ResponseWriter, sp
 	return nil
 }
 
-func encodeReplaceBackendResponse(response *Backend, w http.ResponseWriter, span trace.Span) error {
+func encodeReplaceLoadBalancerResponse(response *LoadBalancer, w http.ResponseWriter, span trace.Span) error {
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	w.WriteHeader(200)
 
@@ -486,7 +486,7 @@ func encodeReplaceBackendResponse(response *Backend, w http.ResponseWriter, span
 	return nil
 }
 
-func encodeReplaceLoadBalancerResponse(response *LoadBalancer, w http.ResponseWriter, span trace.Span) error {
+func encodeReplaceLoadBalancerBackendResponse(response *LoadBalancerBackend, w http.ResponseWriter, span trace.Span) error {
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	w.WriteHeader(200)
 

@@ -228,7 +228,7 @@ func TestStatusChangesReachOnlyThoseWhoSeeTheLoadBalancer(t *testing.T) {
 	viewer := c.as(t, "lb-viewer")
 	s := watch(t, viewer, api.WatchLoadBalancersParams{Project: team, Revision: api.NewOptString(listRevision(t, viewer))})
 
-	// 两个对象的端口都引用这个 Backend。
+	// 两个对象的端口都引用这个 LoadBalancerBackend。
 	mustReplaceBackend(t, c, backendSpec(endpointIP, endpoint2))
 	expectStatus(t, s, api.LoadBalancerEventEventMODIFIED, web, false)
 	expectNothingMore(t, s)

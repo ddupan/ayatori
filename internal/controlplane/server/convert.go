@@ -50,13 +50,13 @@ var defaultHealthCheck = func() api.HealthCheck {
 	return hc
 }()
 
-func fromBackendSpec(spec api.BackendSpec) resource.BackendSpec {
+func fromBackendSpec(spec api.LoadBalancerBackendSpec) resource.LoadBalancerBackendSpec {
 	endpoints := make([]resource.Endpoint, len(spec.Endpoints))
 	for i, e := range spec.Endpoints {
 		endpoints[i] = resource.Endpoint{Address: e.Address, Port: int32(e.Port)}
 	}
 	hc := spec.HealthCheck.Or(defaultHealthCheck)
-	return resource.BackendSpec{
+	return resource.LoadBalancerBackendSpec{
 		Endpoints:     endpoints,
 		ProxyProtocol: resource.ProxyProtocol(spec.ProxyProtocol.Value),
 		DrainTimeout:  spec.DrainTimeout.Value,
@@ -73,7 +73,7 @@ func fromBackendSpec(spec api.BackendSpec) resource.BackendSpec {
 	}
 }
 
-func toBackend(b resource.Backend) api.Backend {
+func toBackend(b resource.LoadBalancerBackend) api.LoadBalancerBackend {
 	endpoints := make([]api.Endpoint, len(b.Spec.Endpoints))
 	for i, e := range b.Spec.Endpoints {
 		endpoints[i] = api.Endpoint{Address: e.Address, Port: api.Port(e.Port)}
@@ -93,11 +93,11 @@ func toBackend(b resource.Backend) api.Backend {
 	if hc.Path != "" {
 		out.Path = api.NewOptString(hc.Path)
 	}
-	return api.Backend{
+	return api.LoadBalancerBackend{
 		Metadata: toMetadata(b.Meta),
-		Spec: api.BackendSpec{
+		Spec: api.LoadBalancerBackendSpec{
 			Endpoints:     endpoints,
-			ProxyProtocol: api.NewOptBackendSpecProxyProtocol(api.BackendSpecProxyProtocol(b.Spec.ProxyProtocol)),
+			ProxyProtocol: api.NewOptLoadBalancerBackendSpecProxyProtocol(api.LoadBalancerBackendSpecProxyProtocol(b.Spec.ProxyProtocol)),
 			DrainTimeout:  api.NewOptDuration(b.Spec.DrainTimeout),
 			HealthCheck:   api.NewOptHealthCheck(out),
 		},

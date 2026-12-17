@@ -225,7 +225,7 @@ func TestAuditLogPagesAndFilters(t *testing.T) {
 	grant(t, c, "", editRole, editor)
 	ed := c.as(t, "ed")
 	for _, name := range []string{"a", "b", "c", "d", "e"} {
-		if _, err := ed.CreateBackend(ctx, &api.CreateBackend{Name: api.Name(name)}, api.CreateBackendParams{Project: team}); err != nil {
+		if _, err := ed.CreateLoadBalancerBackend(ctx, &api.CreateLoadBalancerBackend{Name: api.Name(name)}, api.CreateLoadBalancerBackendParams{Project: team}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -254,9 +254,9 @@ func TestAuditLogPagesAndFilters(t *testing.T) {
 	if len(bySubject) != 5 {
 		t.Errorf("records of %s = %d, want 5", editor, len(bySubject))
 	}
-	byTarget := projectLog(t, c, api.ListProjectAuditRecordsParams{Target: api.NewOptString("backends/c")})
-	if len(byTarget) != 1 || byTarget[0].Target != "backends/c" {
-		t.Errorf("records of backends/c = %v", byTarget)
+	byTarget := projectLog(t, c, api.ListProjectAuditRecordsParams{Target: api.NewOptString("loadbalancerbackends/c")})
+	if len(byTarget) != 1 || byTarget[0].Target != "loadbalancerbackends/c" {
+		t.Errorf("records of loadbalancerbackends/c = %v", byTarget)
 	}
 	// since 包含该时刻，until 不包含。
 	window := projectLog(t, c, api.ListProjectAuditRecordsParams{Since: api.NewOptDateTime(all[3].Time),

@@ -8,18 +8,6 @@ import (
 )
 
 // setDefaults set default value of fields.
-func (s *BackendSpec) setDefaults() {
-	{
-		val := BackendSpecProxyProtocol("None")
-		s.ProxyProtocol.SetTo(val)
-	}
-	{
-		val, _ := json.DecodeDuration(jx.DecodeStr("\"30s\""))
-		s.DrainTimeout.SetTo(val)
-	}
-}
-
-// setDefaults set default value of fields.
 func (s *HealthCheck) setDefaults() {
 	{
 		val := HealthCheckType("TCP")
@@ -40,6 +28,18 @@ func (s *HealthCheck) setDefaults() {
 	{
 		val := int32(3)
 		s.UnhealthyThreshold.SetTo(val)
+	}
+}
+
+// setDefaults set default value of fields.
+func (s *LoadBalancerBackendSpec) setDefaults() {
+	{
+		val := LoadBalancerBackendSpecProxyProtocol("None")
+		s.ProxyProtocol.SetTo(val)
+	}
+	{
+		val, _ := json.DecodeDuration(jx.DecodeStr("\"30s\""))
+		s.DrainTimeout.SetTo(val)
 	}
 }
 

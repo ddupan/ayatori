@@ -225,14 +225,14 @@ func (f *native) declareHost(t *testing.T) {
 	}
 }
 
-func (f *native) backend(endpoint string) api.BackendSpec {
-	return api.BackendSpec{Endpoints: []api.Endpoint{{Address: endpoint, Port: 5555}}}
+func (f *native) backend(endpoint string) api.LoadBalancerBackendSpec {
+	return api.LoadBalancerBackendSpec{Endpoints: []api.Endpoint{{Address: endpoint, Port: 5555}}}
 }
 
 func (f *native) createBackend(t *testing.T, endpoint string) {
 	t.Helper()
-	if _, err := f.admin.CreateBackend(t.Context(), &api.CreateBackend{Name: "pg", Spec: f.backend(endpoint)},
-		api.CreateBackendParams{Project: nativeProject}); err != nil {
+	if _, err := f.admin.CreateLoadBalancerBackend(t.Context(), &api.CreateLoadBalancerBackend{Name: "pg", Spec: f.backend(endpoint)},
+		api.CreateLoadBalancerBackendParams{Project: nativeProject}); err != nil {
 		t.Fatal("create backend:", err)
 	}
 }
@@ -243,8 +243,8 @@ func (f *native) replaceBackend(t *testing.T, endpoint string) {
 	spec := f.backend(endpoint)
 	spec.HealthCheck = api.NewOptHealthCheck(api.HealthCheck{Type: api.NewOptHealthCheckType(api.HealthCheckTypeHTTP),
 		Path: api.NewOptString("/v3/health")})
-	if _, err := f.admin.ReplaceBackend(t.Context(), &api.ReplaceBackend{Spec: spec},
-		api.ReplaceBackendParams{Project: nativeProject, Name: "pg"}); err != nil {
+	if _, err := f.admin.ReplaceLoadBalancerBackend(t.Context(), &api.ReplaceLoadBalancerBackend{Spec: spec},
+		api.ReplaceLoadBalancerBackendParams{Project: nativeProject, Name: "pg"}); err != nil {
 		t.Fatal("replace backend:", err)
 	}
 }

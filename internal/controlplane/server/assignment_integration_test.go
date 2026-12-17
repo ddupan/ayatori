@@ -43,26 +43,26 @@ func byKey(a *api.HostAssignments) map[string]api.Assignment {
 	return items
 }
 
-func backendSpec(endpoints ...string) api.BackendSpec {
-	spec := api.BackendSpec{}
+func backendSpec(endpoints ...string) api.LoadBalancerBackendSpec {
+	spec := api.LoadBalancerBackendSpec{}
 	for _, address := range endpoints {
 		spec.Endpoints = append(spec.Endpoints, api.Endpoint{Address: address, Port: 8443})
 	}
 	return spec
 }
 
-func mustCreateBackend(t *testing.T, c *testServer, project, name string, spec api.BackendSpec) {
+func mustCreateBackend(t *testing.T, c *testServer, project, name string, spec api.LoadBalancerBackendSpec) {
 	t.Helper()
-	if _, err := c.CreateBackend(t.Context(), &api.CreateBackend{Name: api.Name(name), Spec: spec},
-		api.CreateBackendParams{Project: api.Name(project)}); err != nil {
+	if _, err := c.CreateLoadBalancerBackend(t.Context(), &api.CreateLoadBalancerBackend{Name: api.Name(name), Spec: spec},
+		api.CreateLoadBalancerBackendParams{Project: api.Name(project)}); err != nil {
 		t.Fatal("create backend:", err)
 	}
 }
 
-func mustReplaceBackend(t *testing.T, c *testServer, spec api.BackendSpec) {
+func mustReplaceBackend(t *testing.T, c *testServer, spec api.LoadBalancerBackendSpec) {
 	t.Helper()
-	if _, err := c.ReplaceBackend(t.Context(), &api.ReplaceBackend{Spec: spec},
-		api.ReplaceBackendParams{Project: team, Name: web}); err != nil {
+	if _, err := c.ReplaceLoadBalancerBackend(t.Context(), &api.ReplaceLoadBalancerBackend{Spec: spec},
+		api.ReplaceLoadBalancerBackendParams{Project: team, Name: web}); err != nil {
 		t.Fatal("replace backend:", err)
 	}
 }
@@ -181,10 +181,10 @@ func expectEnded(t *testing.T, s *assignmentStream) {
 	}
 }
 
-// servedSpec 是 team/web 引用的 Backend：各项都不取默认值，HTTP 检查省略期望的状态码。
-func servedSpec() api.BackendSpec {
+// servedSpec 是 team/web 引用的 LoadBalancerBackend：各项都不取默认值，HTTP 检查省略期望的状态码。
+func servedSpec() api.LoadBalancerBackendSpec {
 	spec := backendSpec(endpointIP, "app.example.test")
-	spec.ProxyProtocol = api.NewOptBackendSpecProxyProtocol(api.BackendSpecProxyProtocolV2)
+	spec.ProxyProtocol = api.NewOptLoadBalancerBackendSpecProxyProtocol(api.LoadBalancerBackendSpecProxyProtocolV2)
 	spec.DrainTimeout = api.NewOptDuration(10 * time.Second)
 	spec.HealthCheck = api.NewOptHealthCheck(api.HealthCheck{Type: api.NewOptHealthCheckType(api.HealthCheckTypeHTTP),
 		Path: api.NewOptString("/healthz")})
@@ -214,7 +214,7 @@ func TestAssignmentsExpandBackendsOfEveryProject(t *testing.T) {
 	declareHost(t, c, lb1, lb1Agent)
 	mustCreateBackend(t, c, team, web, servedSpec())
 	lb := mustCreateLB(t, c, team, web, "")
-	// other 项目中没有名为 web 的 Backend：端口拒绝连接。
+	// other 项目中没有名为 web 的 LoadBalancerBackend：端口拒绝连接。
 	missing := mustCreateLB(t, c, other, web, "")
 
 	got := mustAssignments(t, c.asWorkload(t, lb1Agent), lb1)
@@ -253,7 +253,7 @@ func TestDigestFollowsTheDesiredConfig(t *testing.T) {
 		t.Fatalf("digest differs between hosts: %s, %s", again.Digest, before[team+"/"+web].Digest)
 	}
 
-	// Backend 变化或缺失的 Backend 出现时，digest 随之变化。
+	// LoadBalancerBackend 变化或缺失的 LoadBalancerBackend 出现时，digest 随之变化。
 	mustReplaceBackend(t, c, backendSpec(endpointIP))
 	mustCreateBackend(t, c, other, web, backendSpec(endpointIP))
 	after := byKey(mustAssignments(t, agent, lb1))
@@ -330,7 +330,7 @@ func TestWatchFollowsLoadBalancersAndTheirBackends(t *testing.T) {
 		t.Fatalf("added: %+v", added)
 	}
 
-	// 一次 Backend 变化改变两个分配：只有最后一个事件带 id，从它重连不会跳过另一个。
+	// 一次 LoadBalancerBackend 变化改变两个分配：只有最后一个事件带 id，从它重连不会跳过另一个。
 	mustReplaceBackend(t, c, backendSpec(endpointIP, "10.0.0.2"))
 	first := expectAssignment(t, s, api.AssignmentEventEventMODIFIED, apiLB)
 	last := expectAssignment(t, s, api.AssignmentEventEventMODIFIED, web)
@@ -338,7 +338,7 @@ func TestWatchFollowsLoadBalancersAndTheirBackends(t *testing.T) {
 		t.Fatalf("modified: %+v, %+v", first, last)
 	}
 
-	// 没有被引用的 Backend、不改变期望配置的写入（控制面写 status）都不推送。
+	// 没有被引用的 LoadBalancerBackend、不改变期望配置的写入（控制面写 status）都不推送。
 	mustCreateBackend(t, c, team, "unused", backendSpec(endpointIP))
 	lb, err := c.GetLoadBalancer(t.Context(), api.GetLoadBalancerParams{Project: team, Name: web})
 	if err != nil {

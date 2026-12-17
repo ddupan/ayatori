@@ -23,12 +23,13 @@ func (s *ProblemStatusCode) Error() string {
 	return fmt.Sprintf("code %d: %+v", s.StatusCode, s.Response)
 }
 
-// VIP 上的一个端口，引用的 Backend 已展开。.
+// VIP 上的一个端口，引用的 LoadBalancerBackend 已展开。.
 // Ref: #/components/schemas/AssignedPort
 type AssignedPort struct {
 	Port        Port     `json:"port"`
 	IdleTimeout Duration `json:"idleTimeout"`
-	// 引用的 Backend。它不存在时 endpoints 为空、没有 healthCheck，端口拒绝连接。.
+	// 引用的 LoadBalancerBackend。它不存在时 endpoints 为空、没有
+	// healthCheck，端口拒绝连接。.
 	Backend       Name                      `json:"backend"`
 	Endpoints     []Endpoint                `json:"endpoints"`
 	ProxyProtocol AssignedPortProxyProtocol `json:"proxyProtocol"`
@@ -683,59 +684,7 @@ func (s *AuditRecordList) SetNextPageToken(val OptString) {
 	s.NextPageToken = val
 }
 
-// Ref: #/components/schemas/Backend
-type Backend struct {
-	Metadata Metadata    `json:"metadata"`
-	Spec     BackendSpec `json:"spec"`
-}
-
-// GetMetadata returns the value of Metadata.
-func (s *Backend) GetMetadata() Metadata {
-	return s.Metadata
-}
-
-// GetSpec returns the value of Spec.
-func (s *Backend) GetSpec() BackendSpec {
-	return s.Spec
-}
-
-// SetMetadata sets the value of Metadata.
-func (s *Backend) SetMetadata(val Metadata) {
-	s.Metadata = val
-}
-
-// SetSpec sets the value of Spec.
-func (s *Backend) SetSpec(val BackendSpec) {
-	s.Spec = val
-}
-
-// Ref: #/components/schemas/BackendList
-type BackendList struct {
-	Items    []Backend `json:"items"`
-	Revision string    `json:"revision"`
-}
-
-// GetItems returns the value of Items.
-func (s *BackendList) GetItems() []Backend {
-	return s.Items
-}
-
-// GetRevision returns the value of Revision.
-func (s *BackendList) GetRevision() string {
-	return s.Revision
-}
-
-// SetItems sets the value of Items.
-func (s *BackendList) SetItems(val []Backend) {
-	s.Items = val
-}
-
-// SetRevision sets the value of Revision.
-func (s *BackendList) SetRevision(val string) {
-	s.Revision = val
-}
-
-// 引用同项目的 Backend；不存在时该端口拒绝连接。.
+// 引用同项目的 LoadBalancerBackend；不存在时该端口拒绝连接。.
 // Ref: #/components/schemas/BackendRef
 type BackendRef struct {
 	Name Name `json:"name"`
@@ -749,106 +698,6 @@ func (s *BackendRef) GetName() Name {
 // SetName sets the value of Name.
 func (s *BackendRef) SetName(val Name) {
 	s.Name = val
-}
-
-// Ref: #/components/schemas/BackendSpec
-type BackendSpec struct {
-	// 整组替换；为空时引用它的端口拒绝连接。.
-	Endpoints []Endpoint `json:"endpoints"`
-	// 向后端发送 PROXY 头以传递客户端地址；健康检查同样携带。.
-	ProxyProtocol OptBackendSpecProxyProtocol `json:"proxyProtocol"`
-	// Endpoint 被移出后保留已有连接的上限。.
-	DrainTimeout OptDuration    `json:"drainTimeout"`
-	HealthCheck  OptHealthCheck `json:"healthCheck"`
-}
-
-// GetEndpoints returns the value of Endpoints.
-func (s *BackendSpec) GetEndpoints() []Endpoint {
-	return s.Endpoints
-}
-
-// GetProxyProtocol returns the value of ProxyProtocol.
-func (s *BackendSpec) GetProxyProtocol() OptBackendSpecProxyProtocol {
-	return s.ProxyProtocol
-}
-
-// GetDrainTimeout returns the value of DrainTimeout.
-func (s *BackendSpec) GetDrainTimeout() OptDuration {
-	return s.DrainTimeout
-}
-
-// GetHealthCheck returns the value of HealthCheck.
-func (s *BackendSpec) GetHealthCheck() OptHealthCheck {
-	return s.HealthCheck
-}
-
-// SetEndpoints sets the value of Endpoints.
-func (s *BackendSpec) SetEndpoints(val []Endpoint) {
-	s.Endpoints = val
-}
-
-// SetProxyProtocol sets the value of ProxyProtocol.
-func (s *BackendSpec) SetProxyProtocol(val OptBackendSpecProxyProtocol) {
-	s.ProxyProtocol = val
-}
-
-// SetDrainTimeout sets the value of DrainTimeout.
-func (s *BackendSpec) SetDrainTimeout(val OptDuration) {
-	s.DrainTimeout = val
-}
-
-// SetHealthCheck sets the value of HealthCheck.
-func (s *BackendSpec) SetHealthCheck(val OptHealthCheck) {
-	s.HealthCheck = val
-}
-
-// 向后端发送 PROXY 头以传递客户端地址；健康检查同样携带。.
-type BackendSpecProxyProtocol string
-
-const (
-	BackendSpecProxyProtocolNone BackendSpecProxyProtocol = "None"
-	BackendSpecProxyProtocolV1   BackendSpecProxyProtocol = "V1"
-	BackendSpecProxyProtocolV2   BackendSpecProxyProtocol = "V2"
-)
-
-// AllValues returns all BackendSpecProxyProtocol values.
-func (BackendSpecProxyProtocol) AllValues() []BackendSpecProxyProtocol {
-	return []BackendSpecProxyProtocol{
-		BackendSpecProxyProtocolNone,
-		BackendSpecProxyProtocolV1,
-		BackendSpecProxyProtocolV2,
-	}
-}
-
-// MarshalText implements encoding.TextMarshaler.
-func (s BackendSpecProxyProtocol) MarshalText() ([]byte, error) {
-	switch s {
-	case BackendSpecProxyProtocolNone:
-		return []byte(s), nil
-	case BackendSpecProxyProtocolV1:
-		return []byte(s), nil
-	case BackendSpecProxyProtocolV2:
-		return []byte(s), nil
-	default:
-		return nil, errors.Errorf("invalid value: %q", s)
-	}
-}
-
-// UnmarshalText implements encoding.TextUnmarshaler.
-func (s *BackendSpecProxyProtocol) UnmarshalText(data []byte) error {
-	switch BackendSpecProxyProtocol(data) {
-	case BackendSpecProxyProtocolNone:
-		*s = BackendSpecProxyProtocolNone
-		return nil
-	case BackendSpecProxyProtocolV1:
-		*s = BackendSpecProxyProtocolV1
-		return nil
-	case BackendSpecProxyProtocolV2:
-		*s = BackendSpecProxyProtocolV2
-		return nil
-	default:
-		return errors.Errorf("invalid value: %q", data)
-	}
 }
 
 type Bearer struct {
@@ -876,32 +725,6 @@ func (s *Bearer) SetRoles(val []string) {
 	s.Roles = val
 }
 
-// Ref: #/components/schemas/CreateBackend
-type CreateBackend struct {
-	Name Name        `json:"name"`
-	Spec BackendSpec `json:"spec"`
-}
-
-// GetName returns the value of Name.
-func (s *CreateBackend) GetName() Name {
-	return s.Name
-}
-
-// GetSpec returns the value of Spec.
-func (s *CreateBackend) GetSpec() BackendSpec {
-	return s.Spec
-}
-
-// SetName sets the value of Name.
-func (s *CreateBackend) SetName(val Name) {
-	s.Name = val
-}
-
-// SetSpec sets the value of Spec.
-func (s *CreateBackend) SetSpec(val BackendSpec) {
-	s.Spec = val
-}
-
 // Ref: #/components/schemas/CreateLoadBalancer
 type CreateLoadBalancer struct {
 	Name Name             `json:"name"`
@@ -925,6 +748,32 @@ func (s *CreateLoadBalancer) SetName(val Name) {
 
 // SetSpec sets the value of Spec.
 func (s *CreateLoadBalancer) SetSpec(val LoadBalancerSpec) {
+	s.Spec = val
+}
+
+// Ref: #/components/schemas/CreateLoadBalancerBackend
+type CreateLoadBalancerBackend struct {
+	Name Name                    `json:"name"`
+	Spec LoadBalancerBackendSpec `json:"spec"`
+}
+
+// GetName returns the value of Name.
+func (s *CreateLoadBalancerBackend) GetName() Name {
+	return s.Name
+}
+
+// GetSpec returns the value of Spec.
+func (s *CreateLoadBalancerBackend) GetSpec() LoadBalancerBackendSpec {
+	return s.Spec
+}
+
+// SetName sets the value of Name.
+func (s *CreateLoadBalancerBackend) SetName(val Name) {
+	s.Name = val
+}
+
+// SetSpec sets the value of Spec.
+func (s *CreateLoadBalancerBackend) SetSpec(val LoadBalancerBackendSpec) {
 	s.Spec = val
 }
 
@@ -1037,8 +886,8 @@ func (s *CreateProjectRoleBinding) SetTarget(val OptTarget) {
 	s.Target = val
 }
 
-// DeleteBackendNoContent is response for DeleteBackend operation.
-type DeleteBackendNoContent struct{}
+// DeleteLoadBalancerBackendNoContent is response for DeleteLoadBalancerBackend operation.
+type DeleteLoadBalancerBackendNoContent struct{}
 
 // DeletePlatformRoleBindingNoContent is response for DeletePlatformRoleBinding operation.
 type DeletePlatformRoleBindingNoContent struct{}
@@ -1669,8 +1518,160 @@ func (s *LoadBalancer) SetStatus(val LoadBalancerStatus) {
 	s.Status = val
 }
 
+// Ref: #/components/schemas/LoadBalancerBackend
+type LoadBalancerBackend struct {
+	Metadata Metadata                `json:"metadata"`
+	Spec     LoadBalancerBackendSpec `json:"spec"`
+}
+
+// GetMetadata returns the value of Metadata.
+func (s *LoadBalancerBackend) GetMetadata() Metadata {
+	return s.Metadata
+}
+
+// GetSpec returns the value of Spec.
+func (s *LoadBalancerBackend) GetSpec() LoadBalancerBackendSpec {
+	return s.Spec
+}
+
+// SetMetadata sets the value of Metadata.
+func (s *LoadBalancerBackend) SetMetadata(val Metadata) {
+	s.Metadata = val
+}
+
+// SetSpec sets the value of Spec.
+func (s *LoadBalancerBackend) SetSpec(val LoadBalancerBackendSpec) {
+	s.Spec = val
+}
+
+// Ref: #/components/schemas/LoadBalancerBackendList
+type LoadBalancerBackendList struct {
+	Items    []LoadBalancerBackend `json:"items"`
+	Revision string                `json:"revision"`
+}
+
+// GetItems returns the value of Items.
+func (s *LoadBalancerBackendList) GetItems() []LoadBalancerBackend {
+	return s.Items
+}
+
+// GetRevision returns the value of Revision.
+func (s *LoadBalancerBackendList) GetRevision() string {
+	return s.Revision
+}
+
+// SetItems sets the value of Items.
+func (s *LoadBalancerBackendList) SetItems(val []LoadBalancerBackend) {
+	s.Items = val
+}
+
+// SetRevision sets the value of Revision.
+func (s *LoadBalancerBackendList) SetRevision(val string) {
+	s.Revision = val
+}
+
+// Ref: #/components/schemas/LoadBalancerBackendSpec
+type LoadBalancerBackendSpec struct {
+	// 整组替换；为空时引用它的端口拒绝连接。.
+	Endpoints []Endpoint `json:"endpoints"`
+	// 向后端发送 PROXY 头以传递客户端地址；健康检查同样携带。.
+	ProxyProtocol OptLoadBalancerBackendSpecProxyProtocol `json:"proxyProtocol"`
+	// Endpoint 被移出后保留已有连接的上限。.
+	DrainTimeout OptDuration    `json:"drainTimeout"`
+	HealthCheck  OptHealthCheck `json:"healthCheck"`
+}
+
+// GetEndpoints returns the value of Endpoints.
+func (s *LoadBalancerBackendSpec) GetEndpoints() []Endpoint {
+	return s.Endpoints
+}
+
+// GetProxyProtocol returns the value of ProxyProtocol.
+func (s *LoadBalancerBackendSpec) GetProxyProtocol() OptLoadBalancerBackendSpecProxyProtocol {
+	return s.ProxyProtocol
+}
+
+// GetDrainTimeout returns the value of DrainTimeout.
+func (s *LoadBalancerBackendSpec) GetDrainTimeout() OptDuration {
+	return s.DrainTimeout
+}
+
+// GetHealthCheck returns the value of HealthCheck.
+func (s *LoadBalancerBackendSpec) GetHealthCheck() OptHealthCheck {
+	return s.HealthCheck
+}
+
+// SetEndpoints sets the value of Endpoints.
+func (s *LoadBalancerBackendSpec) SetEndpoints(val []Endpoint) {
+	s.Endpoints = val
+}
+
+// SetProxyProtocol sets the value of ProxyProtocol.
+func (s *LoadBalancerBackendSpec) SetProxyProtocol(val OptLoadBalancerBackendSpecProxyProtocol) {
+	s.ProxyProtocol = val
+}
+
+// SetDrainTimeout sets the value of DrainTimeout.
+func (s *LoadBalancerBackendSpec) SetDrainTimeout(val OptDuration) {
+	s.DrainTimeout = val
+}
+
+// SetHealthCheck sets the value of HealthCheck.
+func (s *LoadBalancerBackendSpec) SetHealthCheck(val OptHealthCheck) {
+	s.HealthCheck = val
+}
+
+// 向后端发送 PROXY 头以传递客户端地址；健康检查同样携带。.
+type LoadBalancerBackendSpecProxyProtocol string
+
+const (
+	LoadBalancerBackendSpecProxyProtocolNone LoadBalancerBackendSpecProxyProtocol = "None"
+	LoadBalancerBackendSpecProxyProtocolV1   LoadBalancerBackendSpecProxyProtocol = "V1"
+	LoadBalancerBackendSpecProxyProtocolV2   LoadBalancerBackendSpecProxyProtocol = "V2"
+)
+
+// AllValues returns all LoadBalancerBackendSpecProxyProtocol values.
+func (LoadBalancerBackendSpecProxyProtocol) AllValues() []LoadBalancerBackendSpecProxyProtocol {
+	return []LoadBalancerBackendSpecProxyProtocol{
+		LoadBalancerBackendSpecProxyProtocolNone,
+		LoadBalancerBackendSpecProxyProtocolV1,
+		LoadBalancerBackendSpecProxyProtocolV2,
+	}
+}
+
+// MarshalText implements encoding.TextMarshaler.
+func (s LoadBalancerBackendSpecProxyProtocol) MarshalText() ([]byte, error) {
+	switch s {
+	case LoadBalancerBackendSpecProxyProtocolNone:
+		return []byte(s), nil
+	case LoadBalancerBackendSpecProxyProtocolV1:
+		return []byte(s), nil
+	case LoadBalancerBackendSpecProxyProtocolV2:
+		return []byte(s), nil
+	default:
+		return nil, errors.Errorf("invalid value: %q", s)
+	}
+}
+
+// UnmarshalText implements encoding.TextUnmarshaler.
+func (s *LoadBalancerBackendSpecProxyProtocol) UnmarshalText(data []byte) error {
+	switch LoadBalancerBackendSpecProxyProtocol(data) {
+	case LoadBalancerBackendSpecProxyProtocolNone:
+		*s = LoadBalancerBackendSpecProxyProtocolNone
+		return nil
+	case LoadBalancerBackendSpecProxyProtocolV1:
+		*s = LoadBalancerBackendSpecProxyProtocolV1
+		return nil
+	case LoadBalancerBackendSpecProxyProtocolV2:
+		*s = LoadBalancerBackendSpecProxyProtocolV2
+		return nil
+	default:
+		return errors.Errorf("invalid value: %q", data)
+	}
+}
+
 // Programmed：至少一台主机的代理配置与期望一致，且其 agent 已宣告 VIP。
-// ResolvedRefs：各端口引用的 Backend 都存在；不存在的端口拒绝连接。
+// ResolvedRefs：各端口引用的 LoadBalancerBackend 都存在；不存在的端口拒绝连接。
 // EndpointsReady：每个端口都至少有一个成员在某台主机上 UP。
 // Degraded：有主机未就绪（配置未生效、agent 未报告或未宣告 VIP），message
 // 列出这些主机。.
@@ -1778,7 +1779,7 @@ func (s *LoadBalancerConditionType) UnmarshalText(data []byte) error {
 }
 
 // 删除事件的 data 是删除前的最后状态。一个变更改变了多个 LoadBalancer 的
-// status（如主机报告、Backend 修改）时， 只有最后一个事件带 id。.
+// status（如主机报告、LoadBalancerBackend 修改）时， 只有最后一个事件带 id。.
 // Ref: #/components/schemas/LoadBalancerEvent
 type LoadBalancerEvent struct {
 	ID    string                 `json:"id"`
@@ -2111,7 +2112,7 @@ func (s *LoadBalancerPort) SetIdleTimeout(val OptDuration) {
 type LoadBalancerPortStatus struct {
 	Name OptName `json:"name"`
 	Port Port    `json:"port"`
-	// 引用的 Backend 中的成员数。.
+	// 引用的 LoadBalancerBackend 中的成员数。.
 	Endpoints int32 `json:"endpoints"`
 	// 至少在一台主机上 UP 的成员数。.
 	ReadyEndpoints int32 `json:"readyEndpoints"`
@@ -2365,52 +2366,6 @@ func (o OptAuditRecordGrantedBy) Get() (v AuditRecordGrantedBy, ok bool) {
 
 // Or returns value if set, or given parameter if does not.
 func (o OptAuditRecordGrantedBy) Or(d AuditRecordGrantedBy) AuditRecordGrantedBy {
-	if v, ok := o.Get(); ok {
-		return v
-	}
-	return d
-}
-
-// NewOptBackendSpecProxyProtocol returns new OptBackendSpecProxyProtocol with value set to v.
-func NewOptBackendSpecProxyProtocol(v BackendSpecProxyProtocol) OptBackendSpecProxyProtocol {
-	return OptBackendSpecProxyProtocol{
-		Value: v,
-		Set:   true,
-	}
-}
-
-// OptBackendSpecProxyProtocol is optional BackendSpecProxyProtocol.
-type OptBackendSpecProxyProtocol struct {
-	Value BackendSpecProxyProtocol
-	Set   bool
-}
-
-// IsSet returns true if OptBackendSpecProxyProtocol was set.
-func (o OptBackendSpecProxyProtocol) IsSet() bool { return o.Set }
-
-// Reset unsets value.
-func (o *OptBackendSpecProxyProtocol) Reset() {
-	var v BackendSpecProxyProtocol
-	o.Value = v
-	o.Set = false
-}
-
-// SetTo sets value to v.
-func (o *OptBackendSpecProxyProtocol) SetTo(v BackendSpecProxyProtocol) {
-	o.Set = true
-	o.Value = v
-}
-
-// Get returns value and boolean that denotes whether value was set.
-func (o OptBackendSpecProxyProtocol) Get() (v BackendSpecProxyProtocol, ok bool) {
-	if !o.Set {
-		return v, false
-	}
-	return o.Value, true
-}
-
-// Or returns value if set, or given parameter if does not.
-func (o OptBackendSpecProxyProtocol) Or(d BackendSpecProxyProtocol) BackendSpecProxyProtocol {
 	if v, ok := o.Get(); ok {
 		return v
 	}
@@ -2877,6 +2832,52 @@ func (o OptInt64) Or(d int64) int64 {
 	return d
 }
 
+// NewOptLoadBalancerBackendSpecProxyProtocol returns new OptLoadBalancerBackendSpecProxyProtocol with value set to v.
+func NewOptLoadBalancerBackendSpecProxyProtocol(v LoadBalancerBackendSpecProxyProtocol) OptLoadBalancerBackendSpecProxyProtocol {
+	return OptLoadBalancerBackendSpecProxyProtocol{
+		Value: v,
+		Set:   true,
+	}
+}
+
+// OptLoadBalancerBackendSpecProxyProtocol is optional LoadBalancerBackendSpecProxyProtocol.
+type OptLoadBalancerBackendSpecProxyProtocol struct {
+	Value LoadBalancerBackendSpecProxyProtocol
+	Set   bool
+}
+
+// IsSet returns true if OptLoadBalancerBackendSpecProxyProtocol was set.
+func (o OptLoadBalancerBackendSpecProxyProtocol) IsSet() bool { return o.Set }
+
+// Reset unsets value.
+func (o *OptLoadBalancerBackendSpecProxyProtocol) Reset() {
+	var v LoadBalancerBackendSpecProxyProtocol
+	o.Value = v
+	o.Set = false
+}
+
+// SetTo sets value to v.
+func (o *OptLoadBalancerBackendSpecProxyProtocol) SetTo(v LoadBalancerBackendSpecProxyProtocol) {
+	o.Set = true
+	o.Value = v
+}
+
+// Get returns value and boolean that denotes whether value was set.
+func (o OptLoadBalancerBackendSpecProxyProtocol) Get() (v LoadBalancerBackendSpecProxyProtocol, ok bool) {
+	if !o.Set {
+		return v, false
+	}
+	return o.Value, true
+}
+
+// Or returns value if set, or given parameter if does not.
+func (o OptLoadBalancerBackendSpecProxyProtocol) Or(d LoadBalancerBackendSpecProxyProtocol) LoadBalancerBackendSpecProxyProtocol {
+	if v, ok := o.Get(); ok {
+		return v
+	}
+	return d
+}
+
 // NewOptName returns new OptName with value set to v.
 func NewOptName(v Name) OptName {
 	return OptName{
@@ -3275,21 +3276,6 @@ func (s *PurgeEventEvent) UnmarshalText(data []byte) error {
 	}
 }
 
-// Ref: #/components/schemas/ReplaceBackend
-type ReplaceBackend struct {
-	Spec BackendSpec `json:"spec"`
-}
-
-// GetSpec returns the value of Spec.
-func (s *ReplaceBackend) GetSpec() BackendSpec {
-	return s.Spec
-}
-
-// SetSpec sets the value of Spec.
-func (s *ReplaceBackend) SetSpec(val BackendSpec) {
-	s.Spec = val
-}
-
 // Ref: #/components/schemas/ReplaceLoadBalancer
 type ReplaceLoadBalancer struct {
 	Spec LoadBalancerSpec `json:"spec"`
@@ -3302,6 +3288,21 @@ func (s *ReplaceLoadBalancer) GetSpec() LoadBalancerSpec {
 
 // SetSpec sets the value of Spec.
 func (s *ReplaceLoadBalancer) SetSpec(val LoadBalancerSpec) {
+	s.Spec = val
+}
+
+// Ref: #/components/schemas/ReplaceLoadBalancerBackend
+type ReplaceLoadBalancerBackend struct {
+	Spec LoadBalancerBackendSpec `json:"spec"`
+}
+
+// GetSpec returns the value of Spec.
+func (s *ReplaceLoadBalancerBackend) GetSpec() LoadBalancerBackendSpec {
+	return s.Spec
+}
+
+// SetSpec sets the value of Spec.
+func (s *ReplaceLoadBalancerBackend) SetSpec(val LoadBalancerBackendSpec) {
 	s.Spec = val
 }
 

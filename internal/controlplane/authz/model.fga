@@ -36,9 +36,9 @@ type project
     define can_delete: admin from platform
     define can_list_loadbalancers: view or service
     define can_create_loadbalancer: edit
-    # Backend 不能单独授予，读写都按项目。
-    define can_read_backends: view or service
-    define can_write_backends: edit
+    # LoadBalancerBackend 不能单独授予，读写都按项目。
+    define can_read_loadbalancerbackends: view or service
+    define can_write_loadbalancerbackends: edit
     define can_manage_role_bindings: admin
     # 项目删除后仍可读取：admin from platform 不依赖项目存在。
     define can_read_audit: admin

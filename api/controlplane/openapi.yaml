@@ -214,7 +214,7 @@ paths:
     get:
       operationId: listLoadBalancerHostAssignments
       description: |
-        主机应落地的 LoadBalancer（ADR-0022）：全部项目中未在删除的 LoadBalancer，Backend 已展开。删除中的 LoadBalancer
+        主机应落地的 LoadBalancer（ADR-0022）：全部项目中未在删除的 LoadBalancer，LoadBalancerBackend 已展开。删除中的 LoadBalancer
         不再分配，agent 移除它的本机配置。主机删除中时 purge 为 true、没有分配：agent 清空本机配置后报告 purged。
         平台 admin 与该主机的 agent 可以读取。
       responses:
@@ -233,7 +233,7 @@ paths:
       operationId: watchLoadBalancerHostAssignments
       description: |
         从 revision（通常取自 list）之后推送分配的变化，与 list 衔接不漏；事件是幂等的，重连后可能再次收到已经收到的
-        状态。一个 Backend 的变化可能同时改变多个分配：同一 revision 的事件只有最后一个带 id，从它重连不会跳过其余的。
+        状态。一个 LoadBalancerBackend 的变化可能同时改变多个分配：同一 revision 的事件只有最后一个带 id，从它重连不会跳过其余的。
         主机开始删除时推送 PURGE，之后不再推送分配；主机移除时流结束。断线重连时 Last-Event-ID 优先于 revision。
         起点已不在保留范围内，或早于主机的创建（主机移除后同名重建）时返回 410，客户端应重新 list。
       parameters:
@@ -405,28 +405,28 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/AuditRecordList"
-  /v1/projects/{project}/backends:
+  /v1/projects/{project}/loadbalancerbackends:
     parameters:
       - $ref: "#/components/parameters/Project"
     get:
-      operationId: listBackends
+      operationId: listLoadBalancerBackends
       responses:
         default:
           $ref: "#/components/responses/Problem"
         "200":
-          description: 项目中的全部 Backend。
+          description: 项目中的全部 LoadBalancerBackend。
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/BackendList"
+                $ref: "#/components/schemas/LoadBalancerBackendList"
     post:
-      operationId: createBackend
+      operationId: createLoadBalancerBackend
       requestBody:
         required: true
         content:
           application/json:
             schema:
-              $ref: "#/components/schemas/CreateBackend"
+              $ref: "#/components/schemas/CreateLoadBalancerBackend"
       responses:
         default:
           $ref: "#/components/responses/Problem"
@@ -435,24 +435,24 @@ paths:
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/Backend"
-  /v1/projects/{project}/backends/{name}:
+                $ref: "#/components/schemas/LoadBalancerBackend"
+  /v1/projects/{project}/loadbalancerbackends/{name}:
     parameters:
       - $ref: "#/components/parameters/Project"
       - $ref: "#/components/parameters/Name"
     get:
-      operationId: getBackend
+      operationId: getLoadBalancerBackend
       responses:
         default:
           $ref: "#/components/responses/Problem"
         "200":
-          description: Backend。
+          description: LoadBalancerBackend。
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/Backend"
+                $ref: "#/components/schemas/LoadBalancerBackend"
     put:
-      operationId: replaceBackend
+      operationId: replaceLoadBalancerBackend
       parameters:
         - $ref: "#/components/parameters/IfMatch"
       requestBody:
@@ -460,7 +460,7 @@ paths:
         content:
           application/json:
             schema:
-              $ref: "#/components/schemas/ReplaceBackend"
+              $ref: "#/components/schemas/ReplaceLoadBalancerBackend"
       responses:
         default:
           $ref: "#/components/responses/Problem"
@@ -469,9 +469,9 @@ paths:
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/Backend"
+                $ref: "#/components/schemas/LoadBalancerBackend"
     delete:
-      operationId: deleteBackend
+      operationId: deleteLoadBalancerBackend
       description: 引用它的端口随后拒绝连接。
       parameters:
         - $ref: "#/components/parameters/IfMatch"
@@ -924,7 +924,7 @@ components:
       type: string
       format: duration
 
-    BackendSpec:
+    LoadBalancerBackendSpec:
       type: object
       properties:
         endpoints:
@@ -1009,38 +1009,38 @@ components:
           minimum: 1
           maximum: 10
           default: 3
-    Backend:
+    LoadBalancerBackend:
       type: object
       required: [metadata, spec]
       properties:
         metadata:
           $ref: "#/components/schemas/Metadata"
         spec:
-          $ref: "#/components/schemas/BackendSpec"
-    BackendList:
+          $ref: "#/components/schemas/LoadBalancerBackendSpec"
+    LoadBalancerBackendList:
       type: object
       required: [items, revision]
       properties:
         items:
           type: array
           items:
-            $ref: "#/components/schemas/Backend"
+            $ref: "#/components/schemas/LoadBalancerBackend"
         revision:
           type: string
-    CreateBackend:
+    CreateLoadBalancerBackend:
       type: object
       required: [name, spec]
       properties:
         name:
           $ref: "#/components/schemas/Name"
         spec:
-          $ref: "#/components/schemas/BackendSpec"
-    ReplaceBackend:
+          $ref: "#/components/schemas/LoadBalancerBackendSpec"
+    ReplaceLoadBalancerBackend:
       type: object
       required: [spec]
       properties:
         spec:
-          $ref: "#/components/schemas/BackendSpec"
+          $ref: "#/components/schemas/LoadBalancerBackendSpec"
 
     LoadBalancerSpec:
       type: object
@@ -1073,7 +1073,7 @@ components:
             - $ref: "#/components/schemas/Duration"
           default: 1h
     BackendRef:
-      description: 引用同项目的 Backend；不存在时该端口拒绝连接。
+      description: 引用同项目的 LoadBalancerBackend；不存在时该端口拒绝连接。
       type: object
       required: [name]
       properties:
@@ -1106,7 +1106,7 @@ components:
     LoadBalancerCondition:
       description: |
         Programmed：至少一台主机的代理配置与期望一致，且其 agent 已宣告 VIP。
-        ResolvedRefs：各端口引用的 Backend 都存在；不存在的端口拒绝连接。
+        ResolvedRefs：各端口引用的 LoadBalancerBackend 都存在；不存在的端口拒绝连接。
         EndpointsReady：每个端口都至少有一个成员在某台主机上 UP。
         Degraded：有主机未就绪（配置未生效、agent 未报告或未宣告 VIP），message 列出这些主机。
       type: object
@@ -1130,7 +1130,7 @@ components:
         port:
           $ref: "#/components/schemas/Port"
         endpoints:
-          description: 引用的 Backend 中的成员数。
+          description: 引用的 LoadBalancerBackend 中的成员数。
           type: integer
           format: int32
         readyEndpoints:
@@ -1173,7 +1173,7 @@ components:
           $ref: "#/components/schemas/LoadBalancerSpec"
     LoadBalancerEvent:
       description: |
-        删除事件的 data 是删除前的最后状态。一个变更改变了多个 LoadBalancer 的 status（如主机报告、Backend 修改）时，
+        删除事件的 data 是删除前的最后状态。一个变更改变了多个 LoadBalancer 的 status（如主机报告、LoadBalancerBackend 修改）时，
         只有最后一个事件带 id。
       type: object
       required: [event, data]
@@ -1372,7 +1372,7 @@ components:
           items:
             $ref: "#/components/schemas/AssignedPort"
     AssignedPort:
-      description: VIP 上的一个端口，引用的 Backend 已展开。
+      description: VIP 上的一个端口，引用的 LoadBalancerBackend 已展开。
       type: object
       required: [port, idleTimeout, backend, endpoints, proxyProtocol, drainTimeout]
       properties:
@@ -1381,7 +1381,7 @@ components:
         idleTimeout:
           $ref: "#/components/schemas/Duration"
         backend:
-          description: 引用的 Backend。它不存在时 endpoints 为空、没有 healthCheck，端口拒绝连接。
+          description: 引用的 LoadBalancerBackend。它不存在时 endpoints 为空、没有 healthCheck，端口拒绝连接。
           allOf:
             - $ref: "#/components/schemas/Name"
         endpoints:

@@ -16,12 +16,12 @@ import (
 	"github.com/ogen-go/ogen/validate"
 )
 
-// CreateBackendParams is parameters of createBackend operation.
-type CreateBackendParams struct {
+// CreateLoadBalancerParams is parameters of createLoadBalancer operation.
+type CreateLoadBalancerParams struct {
 	Project Name
 }
 
-func unpackCreateBackendParams(packed middleware.Parameters) (params CreateBackendParams) {
+func unpackCreateLoadBalancerParams(packed middleware.Parameters) (params CreateLoadBalancerParams) {
 	{
 		key := middleware.ParameterKey{
 			Name: "project",
@@ -32,7 +32,7 @@ func unpackCreateBackendParams(packed middleware.Parameters) (params CreateBacke
 	return params
 }
 
-func decodeCreateBackendParams(args [1]string, argsEscaped bool, r *http.Request) (params CreateBackendParams, _ error) {
+func decodeCreateLoadBalancerParams(args [1]string, argsEscaped bool, r *http.Request) (params CreateLoadBalancerParams, _ error) {
 	// Decode path: project.
 	if err := func() error {
 		param := args[0]
@@ -96,12 +96,12 @@ func decodeCreateBackendParams(args [1]string, argsEscaped bool, r *http.Request
 	return params, nil
 }
 
-// CreateLoadBalancerParams is parameters of createLoadBalancer operation.
-type CreateLoadBalancerParams struct {
+// CreateLoadBalancerBackendParams is parameters of createLoadBalancerBackend operation.
+type CreateLoadBalancerBackendParams struct {
 	Project Name
 }
 
-func unpackCreateLoadBalancerParams(packed middleware.Parameters) (params CreateLoadBalancerParams) {
+func unpackCreateLoadBalancerBackendParams(packed middleware.Parameters) (params CreateLoadBalancerBackendParams) {
 	{
 		key := middleware.ParameterKey{
 			Name: "project",
@@ -112,7 +112,7 @@ func unpackCreateLoadBalancerParams(packed middleware.Parameters) (params Create
 	return params
 }
 
-func decodeCreateLoadBalancerParams(args [1]string, argsEscaped bool, r *http.Request) (params CreateLoadBalancerParams, _ error) {
+func decodeCreateLoadBalancerBackendParams(args [1]string, argsEscaped bool, r *http.Request) (params CreateLoadBalancerBackendParams, _ error) {
 	// Decode path: project.
 	if err := func() error {
 		param := args[0]
@@ -256,15 +256,15 @@ func decodeCreateProjectRoleBindingParams(args [1]string, argsEscaped bool, r *h
 	return params, nil
 }
 
-// DeleteBackendParams is parameters of deleteBackend operation.
-type DeleteBackendParams struct {
+// DeleteLoadBalancerParams is parameters of deleteLoadBalancer operation.
+type DeleteLoadBalancerParams struct {
 	// 对象的 metadata.revision；不一致时返回 412。.
 	IfMatch OptString `json:",omitempty,omitzero"`
 	Project Name
 	Name    Name
 }
 
-func unpackDeleteBackendParams(packed middleware.Parameters) (params DeleteBackendParams) {
+func unpackDeleteLoadBalancerParams(packed middleware.Parameters) (params DeleteLoadBalancerParams) {
 	{
 		key := middleware.ParameterKey{
 			Name: "If-Match",
@@ -291,7 +291,7 @@ func unpackDeleteBackendParams(packed middleware.Parameters) (params DeleteBacke
 	return params
 }
 
-func decodeDeleteBackendParams(args [2]string, argsEscaped bool, r *http.Request) (params DeleteBackendParams, _ error) {
+func decodeDeleteLoadBalancerParams(args [2]string, argsEscaped bool, r *http.Request) (params DeleteLoadBalancerParams, _ error) {
 	h := uri.NewHeaderDecoder(r.Header)
 	// Decode header: If-Match.
 	if err := func() error {
@@ -455,15 +455,15 @@ func decodeDeleteBackendParams(args [2]string, argsEscaped bool, r *http.Request
 	return params, nil
 }
 
-// DeleteLoadBalancerParams is parameters of deleteLoadBalancer operation.
-type DeleteLoadBalancerParams struct {
+// DeleteLoadBalancerBackendParams is parameters of deleteLoadBalancerBackend operation.
+type DeleteLoadBalancerBackendParams struct {
 	// 对象的 metadata.revision；不一致时返回 412。.
 	IfMatch OptString `json:",omitempty,omitzero"`
 	Project Name
 	Name    Name
 }
 
-func unpackDeleteLoadBalancerParams(packed middleware.Parameters) (params DeleteLoadBalancerParams) {
+func unpackDeleteLoadBalancerBackendParams(packed middleware.Parameters) (params DeleteLoadBalancerBackendParams) {
 	{
 		key := middleware.ParameterKey{
 			Name: "If-Match",
@@ -490,7 +490,7 @@ func unpackDeleteLoadBalancerParams(packed middleware.Parameters) (params Delete
 	return params
 }
 
-func decodeDeleteLoadBalancerParams(args [2]string, argsEscaped bool, r *http.Request) (params DeleteLoadBalancerParams, _ error) {
+func decodeDeleteLoadBalancerBackendParams(args [2]string, argsEscaped bool, r *http.Request) (params DeleteLoadBalancerBackendParams, _ error) {
 	h := uri.NewHeaderDecoder(r.Header)
 	// Decode header: If-Match.
 	if err := func() error {
@@ -1123,13 +1123,13 @@ func decodeDeleteProjectRoleBindingParams(args [2]string, argsEscaped bool, r *h
 	return params, nil
 }
 
-// GetBackendParams is parameters of getBackend operation.
-type GetBackendParams struct {
+// GetLoadBalancerParams is parameters of getLoadBalancer operation.
+type GetLoadBalancerParams struct {
 	Project Name
 	Name    Name
 }
 
-func unpackGetBackendParams(packed middleware.Parameters) (params GetBackendParams) {
+func unpackGetLoadBalancerParams(packed middleware.Parameters) (params GetLoadBalancerParams) {
 	{
 		key := middleware.ParameterKey{
 			Name: "project",
@@ -1147,7 +1147,7 @@ func unpackGetBackendParams(packed middleware.Parameters) (params GetBackendPara
 	return params
 }
 
-func decodeGetBackendParams(args [2]string, argsEscaped bool, r *http.Request) (params GetBackendParams, _ error) {
+func decodeGetLoadBalancerParams(args [2]string, argsEscaped bool, r *http.Request) (params GetLoadBalancerParams, _ error) {
 	// Decode path: project.
 	if err := func() error {
 		param := args[0]
@@ -1271,13 +1271,13 @@ func decodeGetBackendParams(args [2]string, argsEscaped bool, r *http.Request) (
 	return params, nil
 }
 
-// GetLoadBalancerParams is parameters of getLoadBalancer operation.
-type GetLoadBalancerParams struct {
+// GetLoadBalancerBackendParams is parameters of getLoadBalancerBackend operation.
+type GetLoadBalancerBackendParams struct {
 	Project Name
 	Name    Name
 }
 
-func unpackGetLoadBalancerParams(packed middleware.Parameters) (params GetLoadBalancerParams) {
+func unpackGetLoadBalancerBackendParams(packed middleware.Parameters) (params GetLoadBalancerBackendParams) {
 	{
 		key := middleware.ParameterKey{
 			Name: "project",
@@ -1295,7 +1295,7 @@ func unpackGetLoadBalancerParams(packed middleware.Parameters) (params GetLoadBa
 	return params
 }
 
-func decodeGetLoadBalancerParams(args [2]string, argsEscaped bool, r *http.Request) (params GetLoadBalancerParams, _ error) {
+func decodeGetLoadBalancerBackendParams(args [2]string, argsEscaped bool, r *http.Request) (params GetLoadBalancerBackendParams, _ error) {
 	// Decode path: project.
 	if err := func() error {
 		param := args[0]
@@ -1857,12 +1857,12 @@ func decodeHeartbeatLoadBalancerHostParams(args [1]string, argsEscaped bool, r *
 	return params, nil
 }
 
-// ListBackendsParams is parameters of listBackends operation.
-type ListBackendsParams struct {
+// ListLoadBalancerBackendsParams is parameters of listLoadBalancerBackends operation.
+type ListLoadBalancerBackendsParams struct {
 	Project Name
 }
 
-func unpackListBackendsParams(packed middleware.Parameters) (params ListBackendsParams) {
+func unpackListLoadBalancerBackendsParams(packed middleware.Parameters) (params ListLoadBalancerBackendsParams) {
 	{
 		key := middleware.ParameterKey{
 			Name: "project",
@@ -1873,7 +1873,7 @@ func unpackListBackendsParams(packed middleware.Parameters) (params ListBackends
 	return params
 }
 
-func decodeListBackendsParams(args [1]string, argsEscaped bool, r *http.Request) (params ListBackendsParams, _ error) {
+func decodeListLoadBalancerBackendsParams(args [1]string, argsEscaped bool, r *http.Request) (params ListLoadBalancerBackendsParams, _ error) {
 	// Decode path: project.
 	if err := func() error {
 		param := args[0]
@@ -3130,15 +3130,15 @@ func decodeListProjectRoleBindingsParams(args [1]string, argsEscaped bool, r *ht
 	return params, nil
 }
 
-// ReplaceBackendParams is parameters of replaceBackend operation.
-type ReplaceBackendParams struct {
+// ReplaceLoadBalancerParams is parameters of replaceLoadBalancer operation.
+type ReplaceLoadBalancerParams struct {
 	// 对象的 metadata.revision；不一致时返回 412。.
 	IfMatch OptString `json:",omitempty,omitzero"`
 	Project Name
 	Name    Name
 }
 
-func unpackReplaceBackendParams(packed middleware.Parameters) (params ReplaceBackendParams) {
+func unpackReplaceLoadBalancerParams(packed middleware.Parameters) (params ReplaceLoadBalancerParams) {
 	{
 		key := middleware.ParameterKey{
 			Name: "If-Match",
@@ -3165,7 +3165,7 @@ func unpackReplaceBackendParams(packed middleware.Parameters) (params ReplaceBac
 	return params
 }
 
-func decodeReplaceBackendParams(args [2]string, argsEscaped bool, r *http.Request) (params ReplaceBackendParams, _ error) {
+func decodeReplaceLoadBalancerParams(args [2]string, argsEscaped bool, r *http.Request) (params ReplaceLoadBalancerParams, _ error) {
 	h := uri.NewHeaderDecoder(r.Header)
 	// Decode header: If-Match.
 	if err := func() error {
@@ -3329,15 +3329,15 @@ func decodeReplaceBackendParams(args [2]string, argsEscaped bool, r *http.Reques
 	return params, nil
 }
 
-// ReplaceLoadBalancerParams is parameters of replaceLoadBalancer operation.
-type ReplaceLoadBalancerParams struct {
+// ReplaceLoadBalancerBackendParams is parameters of replaceLoadBalancerBackend operation.
+type ReplaceLoadBalancerBackendParams struct {
 	// 对象的 metadata.revision；不一致时返回 412。.
 	IfMatch OptString `json:",omitempty,omitzero"`
 	Project Name
 	Name    Name
 }
 
-func unpackReplaceLoadBalancerParams(packed middleware.Parameters) (params ReplaceLoadBalancerParams) {
+func unpackReplaceLoadBalancerBackendParams(packed middleware.Parameters) (params ReplaceLoadBalancerBackendParams) {
 	{
 		key := middleware.ParameterKey{
 			Name: "If-Match",
@@ -3364,7 +3364,7 @@ func unpackReplaceLoadBalancerParams(packed middleware.Parameters) (params Repla
 	return params
 }
 
-func decodeReplaceLoadBalancerParams(args [2]string, argsEscaped bool, r *http.Request) (params ReplaceLoadBalancerParams, _ error) {
+func decodeReplaceLoadBalancerBackendParams(args [2]string, argsEscaped bool, r *http.Request) (params ReplaceLoadBalancerBackendParams, _ error) {
 	h := uri.NewHeaderDecoder(r.Header)
 	// Decode header: If-Match.
 	if err := func() error {

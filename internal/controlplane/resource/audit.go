@@ -146,8 +146,8 @@ func objectPath(c store.Change) (string, error) {
 	switch c.Kind {
 	case KindProject:
 		return "projects/" + name, nil
-	case KindBackend:
-		return "backends/" + name, nil
+	case KindLoadBalancerBackend:
+		return "loadbalancerbackends/" + name, nil
 	case KindLoadBalancer:
 		return loadBalancers + "/" + name, nil
 	case KindRoleBinding:

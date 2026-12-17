@@ -14,7 +14,7 @@ import (
 
 var errAgentNotReporting = errors.New("agent 未报告")
 
-// ObserveLoadBalancer 按当前的主机报告与 Backend 判定 lb 的落地，用于变更记录中的对象。
+// ObserveLoadBalancer 按当前的主机报告与 LoadBalancerBackend 判定 lb 的落地，用于变更记录中的对象。
 func (s *Store) ObserveLoadBalancer(ctx context.Context, lb LoadBalancer) (LoadBalancer, error) {
 	err := s.db.Read(ctx, func(tx pgx.Tx, _ store.Revision) error {
 		return observe(ctx, tx, &lb)
@@ -23,7 +23,7 @@ func (s *Store) ObserveLoadBalancer(ctx context.Context, lb LoadBalancer) (LoadB
 }
 
 // observe 让聚合按各主机 agent 的报告判定 lbs 在每台主机上的落地（ADR-0022），在读出对象的事务中调用：
-// 对象、Backend 与主机报告出自同一快照。删除中的主机也参与：清空本机配置之前它仍可能宣告 VIP。
+// 对象、LoadBalancerBackend 与主机报告出自同一快照。删除中的主机也参与：清空本机配置之前它仍可能宣告 VIP。
 func observe(ctx context.Context, tx pgx.Tx, lbs ...*LoadBalancer) error {
 	if len(lbs) == 0 {
 		return nil
@@ -32,7 +32,7 @@ func observe(ctx context.Context, tx pgx.Tx, lbs ...*LoadBalancer) error {
 	for _, lb := range lbs {
 		projects = append(projects, lb.Meta.Project)
 	}
-	backends, err := projectBackends(ctx, tx, projects)
+	backends, err := projectLoadBalancerBackends(ctx, tx, projects)
 	if err != nil {
 		return err
 	}
@@ -50,7 +50,7 @@ func observe(ctx context.Context, tx pgx.Tx, lbs ...*LoadBalancer) error {
 	return nil
 }
 
-func observed(lb LoadBalancer, backends map[string]Backend, hosts []LoadBalancerHost) *loadbalancer.LoadBalancer {
+func observed(lb LoadBalancer, backends map[string]LoadBalancerBackend, hosts []LoadBalancerHost) *loadbalancer.LoadBalancer {
 	aggregate := loadbalancer.Reconstitute(expand(lb, backends))
 	// VIP 在创建对象的同一事务中分配，读到的对象都已确认占用。
 	aggregate.AddressClaimed(lb.Address)
