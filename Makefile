@@ -107,12 +107,13 @@ lint-loadbalancer-integration: golangci-lint ## 检查集成测试构建标签�
 	"$(GOLANGCI_LINT)" run --build-tags=integration ./internal/loadbalancer/... ./internal/testenv/...
 
 .PHONY: test-controlplane-integration
-test-controlplane-integration: ## 在临时 PostgreSQL 与 PowerDNS 容器上验证原生控制面（ADR-0029）。
-	INTEGRATION_SERVICES="postgres pdns" hack/integration-test.sh ./internal/controlplane/... ./cmd/ayatori-controlplane/... ./controlplanetest/... ./sdk/...
+test-controlplane-integration: setup-envtest ## 在临时 PostgreSQL 与 PowerDNS 容器上验证原生控制面（ADR-0029），并在 envtest 上跑 A 侧对照。
+	KUBEBUILDER_ASSETS="$(ENVTEST_ASSETS)" \
+		INTEGRATION_SERVICES="postgres pdns" hack/integration-test.sh ./internal/controlplane/... ./cmd/ayatori-controlplane/... ./controlplanetest/... ./sdk/... ./hack/aside/...
 
 .PHONY: lint-controlplane-integration
 lint-controlplane-integration: golangci-lint ## 检查集成测试构建标签下的原生控制面代码。
-	"$(GOLANGCI_LINT)" run --build-tags=integration ./internal/controlplane/... ./cmd/ayatori-controlplane/... ./controlplanetest/... ./sdk/... ./internal/testenv/...
+	"$(GOLANGCI_LINT)" run --build-tags=integration ./internal/controlplane/... ./cmd/ayatori-controlplane/... ./controlplanetest/... ./sdk/... ./internal/testenv/... ./hack/aside/...
 
 .PHONY: lint-fix
 lint-fix: golangci-lint ## Run golangci-lint linter and perform fixes

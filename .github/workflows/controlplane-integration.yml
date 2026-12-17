@@ -12,6 +12,7 @@ on:
       - 'internal/ayatoriclient/**'
       - 'internal/testenv/**'
       - 'hack/integration-test.sh'
+      - 'hack/aside/**'
       - '.github/workflows/controlplane-integration.yml'
       - '.github/actions/setup-go/**'
   workflow_dispatch:

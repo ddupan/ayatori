@@ -380,7 +380,23 @@ PowerDNS、HAProxy 与子进程）：
    VAP 44 行；LB 在控制面的部分约为它们的 1.8 倍，其中读取时判定 status、assignments 与 LB watch 共 587 行。
    machinery 的替代由之后的资源共用。
 
-尚未完成：A 侧对照（envtest 上的 webhook authorizer + selector 授权）。
+**A 侧对照结果**（2026-12-17，`hack/aside` 的集成测试）。条件：envtest 的 kube-apiserver 1.37，结构化授权配置
+（`AuthorizationConfiguration` v1）中 webhook 在 RBAC 之前，只接 LoadBalancer 所在的 API group、不缓存决定、
+失败即拒绝；webhook 是一张内存授权表（alice 能读 team 中的哪些 LB），按 KEP-4601 读取请求带来的 field selector。
+项目对应 namespace，项目级授权沿用 RBAC，未另测。
+
+- list：不带 selector 的 list 只能整体拒绝（403）。authorizer 对一次请求只给允许或拒绝，不能过滤结果；native
+  返回调用方能看见的那部分。
+- selector：`metadata.name=web` 被允许并只返回 web。field selector 没有集合运算：`metadata.name in (web,api)`
+  无法解析，webhook 收不到 selector，请求被拒绝（管理员则得到 400）；逗号是"且"，两个名字同时成立的对象不存在。
+  授权了 N 个对象就要 N 次请求，且调用方必须事先知道名字，没有"列出我能看见的"。
+- watch：只在建立时检查一次。撤销后已建立的 watch 继续送达事件，apiserver 不再询问 webhook；新的 watch 被拒绝。
+  native 对每个事件检查（`TestWatchChecksEveryEvent`）。按默认配置 webhook 允许的决定缓存 5 分钟
+  （`authorizedTTL`），新请求上的撤销也会延迟到那时；本实验关闭了缓存。
+
+因此在对象级授权上，A 达不到判定标准 2：list 不能按授权过滤，watch 在撤销后仍可见。可能的绕法（推断，未验证）：
+给每个被授权者打标签，让 label selector 表达集合，代价是授权变化要改写对象；或在 apiserver 前加一层过滤代理或
+聚合 API，那就是在重做 native 的 list/watch。
 
 ## 迁移
 
