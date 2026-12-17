@@ -292,7 +292,9 @@ func (UnimplementedHandler) ReplaceLoadBalancerHostStatus(ctx context.Context, r
 // Backend 的变化可能同时改变多个分配：同一 revision 的事件只有最后一个带
 // id，从它重连不会跳过其余的。 主机开始删除时推送
 // PURGE，之后不再推送分配；主机移除时流结束。断线重连时 Last-Event-ID
-// 优先于 revision。 起点已不在保留范围内时返回 410，客户端应重新 list。.
+// 优先于 revision。
+// 起点已不在保留范围内，或早于主机的创建（主机移除后同名重建）时返回
+// 410，客户端应重新 list。.
 //
 // GET /v1/platform/loadbalancerhosts/{name}/assignments:watch
 func (UnimplementedHandler) WatchLoadBalancerHostAssignments(ctx context.Context, params WatchLoadBalancerHostAssignmentsParams) (r *WatchLoadBalancerHostAssignmentsOK, _ error) {

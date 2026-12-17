@@ -4,6 +4,7 @@ package agent_test
 
 import (
 	"context"
+	"encoding/pem"
 	"errors"
 	"log/slog"
 	"net/http"
@@ -128,6 +129,8 @@ func TestAgentFollowsNativeControlPlane(t *testing.T) {
 type native struct {
 	admin *api.Client
 	api   *apiProxy
+	// ca 是控制面证书的 CA 文件。
+	ca    string
 	hosts *haproxy.Hosts
 	proxy loadbalancer.Host
 }
@@ -154,7 +157,7 @@ func startNative(t *testing.T) *native {
 		defer close(done)
 		_ = a.Run(ctx)
 	}()
-	srv := httptest.NewServer(a.Handler)
+	srv := httptest.NewTLSServer(a.Handler)
 	t.Cleanup(func() {
 		cancel()
 		<-done
@@ -170,7 +173,11 @@ func startNative(t *testing.T) *native {
 	if _, err := admin.CreateProject(t.Context(), &api.CreateProject{Name: nativeProject}); err != nil {
 		t.Fatal("create project:", err)
 	}
-	return &native{admin: admin, api: startAPIProxy(t, srv.URL)}
+	ca := filepath.Join(t.TempDir(), "ca.crt")
+	if err := os.WriteFile(ca, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: srv.Certificate().Raw}), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return &native{admin: admin, api: startAPIProxy(t, srv.URL), ca: ca}
 }
 
 // startAgent 启动跟随 native 控制面的 agent，返回停止它的函数。
@@ -189,7 +196,7 @@ func (f *native) startAgent(t *testing.T, dataPlanePort int) func() {
 		Neighbors:    []agent.Neighbor{{Address: loopback, ASN: 65002, Port: uint32(port)}},
 		Interval:     metav1.Duration{Duration: 200 * time.Millisecond},
 		NodeName:     lbHost,
-		ControlPlane: &agent.ControlPlane{URL: "http://" + f.api.addr, Audience: nativeAudience},
+		ControlPlane: &agent.ControlPlane{URL: f.api.url(), Audience: nativeAudience, CAFile: f.ca},
 		DataPlane: &agent.DataPlane{URL: "http://127.0.0.1:" + strconv.Itoa(dataPlanePort), Username: dataPlaneUser, PasswordFile: password,
 			ConnectTimeout: metav1.Duration{Duration: 5 * time.Second}},
 	}, testenv.NewFakeVIPs(), prometheus.NewRegistry(), slog.New(slog.DiscardHandler))

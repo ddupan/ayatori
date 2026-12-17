@@ -2,11 +2,8 @@ package agent
 
 import (
 	"context"
-	"crypto/tls"
-	"crypto/x509"
 	"fmt"
 	"log/slog"
-	"net/http"
 	"os"
 	"reflect"
 	"sync"
@@ -24,15 +21,13 @@ const (
 	// reportInterval 是检查本机报告是否变化的间隔。
 	reportInterval = 2 * time.Second
 	callTimeout    = 10 * time.Second
-	minRetry       = time.Second
-	maxRetry       = 30 * time.Second
 )
 
-// nativePlane 是 native 控制面（ADR-0029）：agent 以本机 SPIRE agent 签发的 JWT-SVID 认证，list 后 watch
-// 本机的分配，写 status 并发送心跳。控制面不可达或拒绝时保留最后读到的分配，重试直到恢复。
+// nativePlane 是 native 控制面（ADR-0029）：agent 以本机 SPIRE agent 签发的 JWT-SVID 认证，跟随本机的分配，
+// 写 status 并发送心跳。控制面不可达或拒绝时保留最后读到的分配，重试直到恢复。
 type nativePlane struct {
 	host   string
-	client *api.Client
+	client *sdk.Client
 	logger *slog.Logger
 
 	mu sync.Mutex
@@ -43,38 +38,32 @@ type nativePlane struct {
 }
 
 func newNativePlane(config Config, logger *slog.Logger) (*nativePlane, error) {
-	transport := http.DefaultTransport.(*http.Transport).Clone()
+	env := sdk.Environment{Endpoint: config.ControlPlane.URL, ClientID: config.ControlPlane.Audience}
 	if config.ControlPlane.CAFile != "" {
-		pem, err := os.ReadFile(config.ControlPlane.CAFile)
+		ca, err := os.ReadFile(config.ControlPlane.CAFile)
 		if err != nil {
 			return nil, err
 		}
-		roots := x509.NewCertPool()
-		if !roots.AppendCertsFromPEM(pem) {
-			return nil, fmt.Errorf("controlPlane.caFile %s: no PEM certificate", config.ControlPlane.CAFile)
-		}
-		transport.TLSClientConfig = &tls.Config{RootCAs: roots, MinVersion: tls.VersionTLS12}
+		env.CA = ca
 	}
-	// 生成的客户端默认无限重连，4xx 也重试：只重连一次，之后由 follow 重新 list。
-	client, err := api.NewClient(config.ControlPlane.URL, spiffeBearer(config.ControlPlane.Audience),
-		api.WithClient(&http.Client{Transport: transport}), api.WithSSEClientOptions(api.WithSSEMaxRetries(1)))
+	client, err := sdk.New(env, sdk.WithCredentials(sdk.SPIFFE("")), sdk.WithUserAgent("ayatori-lb-agent"))
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("controlPlane: %w", err)
 	}
 	return &nativePlane{host: config.NodeName, client: client, logger: logger}, nil
 }
 
-// spiffeBearer 每次调用从本机 Workload API 取 audience 为它的 JWT-SVID。
-type spiffeBearer string
-
-func (b spiffeBearer) Bearer(ctx context.Context, _ api.OperationName) (api.Bearer, error) {
-	token, err := sdk.SPIFFE("").Token(ctx, sdk.Environment{ClientID: string(b)})
-	return api.Bearer{Token: token}, err
-}
-
 func (p *nativePlane) Run(ctx context.Context, report func() hostReport, changed chan<- struct{}) {
 	go p.report(ctx, report)
-	p.follow(ctx, changed)
+	// 中断包括起点过期的 410、权限尚未生效的 403、主机已移除的 404：Follow 退避后继续。
+	for event, err := range p.client.FollowLoadBalancerHostAssignments(ctx, p.host) {
+		if err != nil {
+			p.logger.Warn("跟随分配中断，稍后重试", "error", err)
+			continue
+		}
+		p.apply(event)
+		signal(changed)
+	}
 }
 
 func (p *nativePlane) Desired(context.Context) (desired, error) {
@@ -93,78 +82,22 @@ func (p *nativePlane) Desired(context.Context) (desired, error) {
 	return out, nil
 }
 
-// follow list 本机的分配后从 list 的 revision 开始 watch；流中断（包括起点过期的 410、权限尚未生效的 403、
-// 主机已移除的 404）后退避重来。list 成功才替换分配。
-func (p *nativePlane) follow(ctx context.Context, changed chan<- struct{}) {
-	retry := minRetry
-	for {
-		listed, err := p.listAndWatch(ctx, changed)
-		if ctx.Err() != nil {
-			return
-		}
-		if listed {
-			retry = minRetry
-		}
-		p.logger.Warn("跟随分配中断，稍后重新 list", "error", err, "retry", retry)
-		select {
-		case <-ctx.Done():
-			return
-		case <-time.After(retry):
-		}
-		retry = min(2*retry, maxRetry)
-	}
-}
-
-func (p *nativePlane) listAndWatch(ctx context.Context, changed chan<- struct{}) (listed bool, err error) {
-	list, err := p.list(ctx)
-	if err != nil {
-		return false, err
-	}
-	assignments := make(map[string]assigned, len(list.Items))
-	for _, item := range list.Items {
-		a := fromAssignment(item)
-		assignments[key(item)] = a
-	}
-	p.mu.Lock()
-	p.synced, p.purge, p.assignments = true, list.Purge, assignments
-	p.mu.Unlock()
-	signal(changed)
-
-	stream, err := p.client.WatchLoadBalancerHostAssignments(ctx, api.WatchLoadBalancerHostAssignmentsParams{
-		Name: api.Name(p.host), Revision: api.NewOptString(list.Revision)})
-	if err != nil {
-		return true, err
-	}
-	defer func() { _ = stream.Close() }()
-	for {
-		event, err := stream.Next(ctx)
-		if err != nil {
-			return true, err
-		}
-		p.apply(event)
-		signal(changed)
-	}
-}
-
-func (p *nativePlane) list(ctx context.Context) (*api.HostAssignments, error) {
-	ctx, cancel := context.WithTimeout(ctx, callTimeout)
-	defer cancel()
-	return p.client.ListLoadBalancerHostAssignments(ctx, api.ListLoadBalancerHostAssignmentsParams{Name: api.Name(p.host)})
-}
-
-func (p *nativePlane) apply(event api.WatchLoadBalancerHostAssignmentsOKEvent) {
+func (p *nativePlane) apply(event sdk.Event[api.Assignment]) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	if event.Type == api.PurgeEventWatchLoadBalancerHostAssignmentsOKEvent {
-		p.purge, p.assignments = true, map[string]assigned{}
-		return
+	switch event.Type {
+	case sdk.Replaced:
+		p.synced, p.purge, p.assignments = true, false, make(map[string]assigned, len(event.Objects))
+		for _, a := range event.Objects {
+			p.assignments[key(a)] = fromAssignment(a)
+		}
+	case sdk.Purged:
+		p.synced, p.purge, p.assignments = true, true, map[string]assigned{}
+	case sdk.Deleted:
+		delete(p.assignments, key(event.Object))
+	default:
+		p.assignments[key(event.Object)] = fromAssignment(event.Object)
 	}
-	data := event.AssignmentEvent.Data
-	if event.AssignmentEvent.Event == api.AssignmentEventEventDELETED {
-		delete(p.assignments, key(data))
-		return
-	}
-	p.assignments[key(data)] = fromAssignment(data)
 }
 
 func key(a api.Assignment) string { return string(a.Project) + "/" + string(a.Name) }

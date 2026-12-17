@@ -8,6 +8,7 @@ import (
 	"uuid"
 
 	api "go.ddupan.top/ayatori/api/controlplane"
+	"go.ddupan.top/ayatori/internal/controlplane/broker"
 	"go.ddupan.top/ayatori/internal/controlplane/resource"
 	"go.ddupan.top/ayatori/internal/controlplane/store"
 	"go.ddupan.top/ayatori/internal/loadbalancer/domain/loadbalancer"
@@ -46,6 +47,11 @@ func (h *handler) WatchLoadBalancerHostAssignments(ctx context.Context,
 	if err != nil {
 		sub.Close()
 		return nil, err
+	}
+	if from < host.Created {
+		sub.Close()
+		return nil, fmt.Errorf("%w: loadbalancerhost %q was created at revision %d", broker.ErrRevisionTooOld,
+			host.Meta.Name, host.Created)
 	}
 	w := &assignmentWatch{handler: h, host: host.Meta.Name, sent: map[string]sentAssignment{}}
 	return &api.WatchLoadBalancerHostAssignmentsOK{Events: func(ctx context.Context, s api.WatchLoadBalancerHostAssignmentsOKSender) error {

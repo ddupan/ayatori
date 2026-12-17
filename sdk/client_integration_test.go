@@ -326,7 +326,11 @@ func proxy(t *testing.T, c *controlplanetest.ControlPlane, f *faults) sdk.Enviro
 	}))
 	t.Cleanup(server.Close)
 	return sdk.Environment{Endpoint: server.URL, ClientID: controlplanetest.Audience,
-		CA: pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: server.Certificate().Raw})}
+		CA: certificatePEM(server.Certificate().Raw)}
+}
+
+func certificatePEM(der []byte) []byte {
+	return pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der})
 }
 
 // TestRetries：幂等请求在 502/503/504 与 429 时重试，按 Retry-After 等待；POST 只在 429 时重试；冲突不重试。
