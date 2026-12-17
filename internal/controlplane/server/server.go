@@ -200,11 +200,11 @@ func (h *handler) DeleteProject(ctx context.Context, params api.DeleteProjectPar
 }
 
 func (h *handler) CreateLoadBalancerBackend(ctx context.Context, req *api.CreateLoadBalancerBackend, params api.CreateLoadBalancerBackendParams) (*api.LoadBalancerBackend, error) {
-	b, err := h.resources.CreateLoadBalancerBackend(ctx, string(params.Project), string(req.Name), fromBackendSpec(req.Spec))
+	b, err := h.resources.CreateLoadBalancerBackend(ctx, string(params.Project), string(req.Name), fromLoadBalancerBackendSpec(req.Spec))
 	if err != nil {
 		return nil, err
 	}
-	out := toBackend(b)
+	out := toLoadBalancerBackend(b)
 	return &out, nil
 }
 
@@ -213,7 +213,7 @@ func (h *handler) GetLoadBalancerBackend(ctx context.Context, params api.GetLoad
 	if err != nil {
 		return nil, err
 	}
-	out := toBackend(b)
+	out := toLoadBalancerBackend(b)
 	return &out, nil
 }
 
@@ -222,7 +222,7 @@ func (h *handler) ListLoadBalancerBackends(ctx context.Context, params api.ListL
 	if err != nil {
 		return nil, err
 	}
-	return &api.LoadBalancerBackendList{Items: mapSlice(items, toBackend), Revision: formatRevision(revision)}, nil
+	return &api.LoadBalancerBackendList{Items: mapSlice(items, toLoadBalancerBackend), Revision: formatRevision(revision)}, nil
 }
 
 func (h *handler) ReplaceLoadBalancerBackend(ctx context.Context, req *api.ReplaceLoadBalancerBackend, params api.ReplaceLoadBalancerBackendParams) (*api.LoadBalancerBackend, error) {
@@ -231,11 +231,11 @@ func (h *handler) ReplaceLoadBalancerBackend(ctx context.Context, req *api.Repla
 		return nil, err
 	}
 	b, err := h.resources.ReplaceLoadBalancerBackend(ctx, string(params.Project), string(params.Name),
-		fromBackendSpec(req.Spec), precondition)
+		fromLoadBalancerBackendSpec(req.Spec), precondition)
 	if err != nil {
 		return nil, err
 	}
-	out := toBackend(b)
+	out := toLoadBalancerBackend(b)
 	return &out, nil
 }
 

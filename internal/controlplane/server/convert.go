@@ -50,7 +50,7 @@ var defaultHealthCheck = func() api.HealthCheck {
 	return hc
 }()
 
-func fromBackendSpec(spec api.LoadBalancerBackendSpec) resource.LoadBalancerBackendSpec {
+func fromLoadBalancerBackendSpec(spec api.LoadBalancerBackendSpec) resource.LoadBalancerBackendSpec {
 	endpoints := make([]resource.Endpoint, len(spec.Endpoints))
 	for i, e := range spec.Endpoints {
 		endpoints[i] = resource.Endpoint{Address: e.Address, Port: int32(e.Port)}
@@ -73,7 +73,7 @@ func fromBackendSpec(spec api.LoadBalancerBackendSpec) resource.LoadBalancerBack
 	}
 }
 
-func toBackend(b resource.LoadBalancerBackend) api.LoadBalancerBackend {
+func toLoadBalancerBackend(b resource.LoadBalancerBackend) api.LoadBalancerBackend {
 	endpoints := make([]api.Endpoint, len(b.Spec.Endpoints))
 	for i, e := range b.Spec.Endpoints {
 		endpoints[i] = api.Endpoint{Address: e.Address, Port: api.Port(e.Port)}
