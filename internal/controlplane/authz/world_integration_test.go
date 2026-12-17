@@ -215,7 +215,7 @@ func (w *world) lbRole(ids []string, project, name string) role {
 var platformRelations = []string{"can_list_projects", "can_create_project", canManage, canReadAudit}
 
 var projectRelations = []string{canGet, canDelete, "can_list_loadbalancers", "can_create_loadbalancer",
-	"can_read_backends", "can_write_backends", canManage, canReadAudit}
+	"can_read_loadbalancerbackends", "can_write_loadbalancerbackends", canManage, canReadAudit}
 
 var lbRelations = []string{canGet, "can_update", canDelete, "can_update_status"}
 
@@ -227,9 +227,9 @@ func (w *world) expectProject(p authz.Principal, relation, project string) bool 
 		return r >= view
 	case canDelete:
 		return w.platformAdmin(identities(p))
-	case "can_list_loadbalancers", "can_read_backends":
+	case "can_list_loadbalancers", "can_read_loadbalancerbackends":
 		return r >= view || isService
-	case "can_create_loadbalancer", "can_write_backends":
+	case "can_create_loadbalancer", "can_write_loadbalancerbackends":
 		return r >= edit
 	case canManage, canReadAudit:
 		return r >= admin

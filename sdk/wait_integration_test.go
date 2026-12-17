@@ -77,14 +77,14 @@ func TestRetryOnConflict(t *testing.T) {
 	if _, err := client.CreateProject(t.Context(), &api.CreateProject{Name: web}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := client.CreateBackend(t.Context(), &api.CreateBackend{Name: web},
-		api.CreateBackendParams{Project: web}); err != nil {
+	if _, err := client.CreateLoadBalancerBackend(t.Context(), &api.CreateLoadBalancerBackend{Name: web},
+		api.CreateLoadBalancerBackendParams{Project: web}); err != nil {
 		t.Fatal(err)
 	}
-	// replace 读取 Backend，期间另一个写入方先写，然后以读到的 revision 写入。
+	// replace 读取 LoadBalancerBackend，期间另一个写入方先写，然后以读到的 revision 写入。
 	writes := 0
 	replace := func(ctx context.Context, interleave bool, port int) error {
-		backend, err := client.GetBackend(ctx, api.GetBackendParams{Project: web, Name: web})
+		backend, err := client.GetLoadBalancerBackend(ctx, api.GetLoadBalancerBackendParams{Project: web, Name: web})
 		if err != nil {
 			return err
 		}
@@ -92,15 +92,16 @@ func TestRetryOnConflict(t *testing.T) {
 			other := backend.Spec
 			writes++ // 每次写入不同的内容：相同的写入不产生新 revision。
 			other.Endpoints = []api.Endpoint{{Address: "192.0.2.1", Port: api.Port(writes)}}
-			if _, err := client.ReplaceBackend(ctx, &api.ReplaceBackend{Spec: other},
-				api.ReplaceBackendParams{Project: web, Name: web}); err != nil {
+			if _, err := client.ReplaceLoadBalancerBackend(ctx, &api.ReplaceLoadBalancerBackend{Spec: other},
+				api.ReplaceLoadBalancerBackendParams{Project: web, Name: web}); err != nil {
 				return err
 			}
 		}
 		spec := backend.Spec
 		spec.Endpoints = append(spec.Endpoints, api.Endpoint{Address: "192.0.2.2", Port: api.Port(port)})
-		_, err = client.ReplaceBackend(ctx, &api.ReplaceBackend{Spec: spec}, api.ReplaceBackendParams{Project: web,
-			Name: web, IfMatch: api.NewOptString(backend.Metadata.Revision)})
+		_, err = client.ReplaceLoadBalancerBackend(ctx, &api.ReplaceLoadBalancerBackend{Spec: spec},
+			api.ReplaceLoadBalancerBackendParams{Project: web, Name: web,
+				IfMatch: api.NewOptString(backend.Metadata.Revision)})
 		return err
 	}
 
@@ -112,7 +113,7 @@ func TestRetryOnConflict(t *testing.T) {
 	if err != nil || attempts != 2 {
 		t.Fatalf("one interleaved write: %d attempts, %v; want 2 attempts and success", attempts, err)
 	}
-	backend, err := client.GetBackend(t.Context(), api.GetBackendParams{Project: web, Name: web})
+	backend, err := client.GetLoadBalancerBackend(t.Context(), api.GetLoadBalancerBackendParams{Project: web, Name: web})
 	if err != nil {
 		t.Fatal(err)
 	}

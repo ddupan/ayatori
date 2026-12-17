@@ -171,7 +171,7 @@ func TestRoleBindingRejectsWhatTheScopeCannotGrant(t *testing.T) {
 		{"service granted to a user", "", serviceRole, alice},
 		{"invalid SPIFFE ID", "", viewRole, "spiffe://Lab.Example/x"},
 		{"service on a load balancer", webTarget, serviceRole, cloudProvider},
-		{"unknown collection", "backends/b", viewRole, alice},
+		{"unknown collection", "loadbalancerbackends/b", viewRole, alice},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			_, err := bind(t, c, tc.target, tc.role, tc.subject)

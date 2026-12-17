@@ -10,8 +10,8 @@ import (
 	ht "github.com/ogen-go/ogen/http"
 )
 
-func encodeCreateBackendRequest(
-	req *CreateBackend,
+func encodeCreateLoadBalancerRequest(
+	req *CreateLoadBalancer,
 	r *http.Request,
 ) error {
 	const contentType = "application/json"
@@ -24,8 +24,8 @@ func encodeCreateBackendRequest(
 	return nil
 }
 
-func encodeCreateLoadBalancerRequest(
-	req *CreateLoadBalancer,
+func encodeCreateLoadBalancerBackendRequest(
+	req *CreateLoadBalancerBackend,
 	r *http.Request,
 ) error {
 	const contentType = "application/json"
@@ -94,8 +94,8 @@ func encodeCreateProjectRoleBindingRequest(
 	return nil
 }
 
-func encodeReplaceBackendRequest(
-	req *ReplaceBackend,
+func encodeReplaceLoadBalancerRequest(
+	req *ReplaceLoadBalancer,
 	r *http.Request,
 ) error {
 	const contentType = "application/json"
@@ -108,8 +108,8 @@ func encodeReplaceBackendRequest(
 	return nil
 }
 
-func encodeReplaceLoadBalancerRequest(
-	req *ReplaceLoadBalancer,
+func encodeReplaceLoadBalancerBackendRequest(
+	req *ReplaceLoadBalancerBackend,
 	r *http.Request,
 ) error {
 	const contentType = "application/json"

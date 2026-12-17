@@ -19,7 +19,7 @@ import (
 const (
 	opListLBs      = "list load balancers"
 	opGetLB        = "get load balancer"
-	opListBackends = "list backends"
+	opListBackends = "list loadbalancerbackends"
 )
 
 // grant 在项目 team 中授予角色；target 为空时授予整个项目。
@@ -207,7 +207,7 @@ func TestRolesGrantTheirOperations(t *testing.T) {
 			return nil
 		}},
 		{opListBackends, func(u *testServer) error {
-			_, err := u.ListBackends(ctx, api.ListBackendsParams{Project: team})
+			_, err := u.ListLoadBalancerBackends(ctx, api.ListLoadBalancerBackendsParams{Project: team})
 			return err
 		}},
 		{"read project audit log", func(u *testServer) error {
@@ -219,9 +219,9 @@ func TestRolesGrantTheirOperations(t *testing.T) {
 			return err
 		}},
 		{"create backend", func(u *testServer) error {
-			_, err := u.CreateBackend(ctx, &api.CreateBackend{Name: "b", Spec: api.BackendSpec{}}, api.CreateBackendParams{Project: team})
+			_, err := u.CreateLoadBalancerBackend(ctx, &api.CreateLoadBalancerBackend{Name: "b", Spec: api.LoadBalancerBackendSpec{}}, api.CreateLoadBalancerBackendParams{Project: team})
 			if err == nil {
-				if err := c.DeleteBackend(ctx, api.DeleteBackendParams{Project: team, Name: "b"}); err != nil {
+				if err := c.DeleteLoadBalancerBackend(ctx, api.DeleteLoadBalancerBackendParams{Project: team, Name: "b"}); err != nil {
 					t.Fatal("delete backend:", err)
 				}
 			}

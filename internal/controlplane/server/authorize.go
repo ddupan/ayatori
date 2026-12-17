@@ -43,15 +43,15 @@ type rule struct {
 }
 
 const (
-	canGet                = "can_get"
-	canDelete             = "can_delete"
-	canListLoadBalancers  = "can_list_loadbalancers"
-	canReadBackends       = "can_read_backends"
-	canWriteBackends      = "can_write_backends"
-	canManageRoleBindings = "can_manage_role_bindings"
-	canReadAudit          = "can_read_audit"
-	canManageHosts        = "can_manage_loadbalancerhosts"
-	canReport             = "can_report"
+	canGet                       = "can_get"
+	canDelete                    = "can_delete"
+	canListLoadBalancers         = "can_list_loadbalancers"
+	canReadLoadBalancerBackends  = "can_read_loadbalancerbackends"
+	canWriteLoadBalancerBackends = "can_write_loadbalancerbackends"
+	canManageRoleBindings        = "can_manage_role_bindings"
+	canReadAudit                 = "can_read_audit"
+	canManageHosts               = "can_manage_loadbalancerhosts"
+	canReport                    = "can_report"
 	// granted 是对象上只来自对象级绑定的可见性（model.fga）。
 	granted = "granted"
 )
@@ -77,11 +77,11 @@ var rules = map[api.OperationName]rule{
 	api.ListPlatformAuditRecordsOperation: {relation: canReadAudit, scope: platform},
 	api.ListProjectAuditRecordsOperation:  {relation: canReadAudit, scope: project},
 
-	api.ListBackendsOperation:   {relation: canReadBackends, scope: project},
-	api.GetBackendOperation:     {relation: canReadBackends, scope: project},
-	api.CreateBackendOperation:  {relation: canWriteBackends, scope: project, written: created},
-	api.ReplaceBackendOperation: {relation: canWriteBackends, scope: project, written: replaced},
-	api.DeleteBackendOperation:  {relation: canWriteBackends, scope: project, written: deleted},
+	api.ListLoadBalancerBackendsOperation:   {relation: canReadLoadBalancerBackends, scope: project},
+	api.GetLoadBalancerBackendOperation:     {relation: canReadLoadBalancerBackends, scope: project},
+	api.CreateLoadBalancerBackendOperation:  {relation: canWriteLoadBalancerBackends, scope: project, written: created},
+	api.ReplaceLoadBalancerBackendOperation: {relation: canWriteLoadBalancerBackends, scope: project, written: replaced},
+	api.DeleteLoadBalancerBackendOperation:  {relation: canWriteLoadBalancerBackends, scope: project, written: deleted},
 
 	api.ListLoadBalancersOperation:   {filtered: true},
 	api.WatchLoadBalancersOperation:  {filtered: true},

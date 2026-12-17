@@ -142,6 +142,10 @@ Subscribe(kind, fromRevision) → 有序事件流 | ErrRevisionTooOld（客户�
   断线后自带 Last-Event-ID 续传。oapi-codegen 的服务端校验依赖运行时解释契约的中间件，SSE 只给出原始
   字节流，两端都要自己补；它继续只用于第三方 Data Plane API 的客户端。
 - 控制台、电源、换盘等运行时操作直接由主进程提供（含 Upgrade 流），取消聚合 API server。
+- 资源路径没有 API group：集合直接位于项目（`/v1/projects/{p}/…`）或平台（`/v1/platform/…`）下，同一范围内
+  的集合名对所有产品共用。属于某个产品的资源，kind 与集合名带产品前缀（`LoadBalancerHost` 与
+  `loadbalancerhosts`、`LoadBalancerBackend` 与 `loadbalancerbackends`）；CRD 时代由 API group 限定的
+  `Backend` 因此改名，Ayatori 中的“backend”另指南向实现。产品内部的字段不带前缀（端口的 `backendRef`）。
 - GitOps 改走 Terraform provider（先例：terraform-provider-homelab、iam-login 的 provider）。期望状态仍在
   git 中声明，漂移在 plan 时可见；后端到 Ayatori 状态的持续收敛仍由 reconciler 负责。Flux 与 ESO 随
   kube-apiserver 退役。
@@ -227,7 +231,7 @@ Subscribe(kind, fromRevision) → 有序事件流 | ErrRevisionTooOld（客户�
   - 检查发生在读取任何数据之前，对象由请求路径确定，结构关系作为 contextual tuples 传入：没有权限时返回 403，
     不论对象是否存在（同 k8s 与 GCP），有权限时才可能得到 404。
   - 项目只由平台 admin 创建与删除：项目是授权边界，项目 admin 不能删除自己的项目（同 k8s namespace）。
-    Backend 不能单独授予，读写按项目的 view 与 edit；`service` 可以读取。管理角色绑定要求项目或平台的
+    LoadBalancerBackend 不能单独授予，读写按项目的 view 与 edit；`service` 可以读取。管理角色绑定要求项目或平台的
     admin，授予单个对象的绑定也由项目 admin 管理。
   - 部署方声明的管理员（如 `group:ayatori-admins`，部署时配置）拥有全部权限，不经授权引擎，也不是
     角色绑定、不能经 API 撤销（同 k8s 的 `system:masters`）。由此解决第一个平台 admin 从何而来，并在投射停住
@@ -276,17 +280,17 @@ LB 主机（`/v1/platform/loadbalancerhosts`）属于平台。status 的内容�
   事务中移除。主机不可达时，平台 admin 以 `?force=true` 立即移除（维护者选择；否决只在心跳超时后才允许强制：
   重新部署时要等满超时）。审计中，强制移除是管理员写入的删除（变更类型 `DELETED`），普通删除只是开始删除
   （`MODIFIED`）。
-- 期望配置：agent 不读 LoadBalancer 与 Backend，而读主机的分配（`GET …/{name}/assignments` 与
-  `…/assignments:watch`）：全部项目中未在删除的 LoadBalancer，引用的 Backend 已展开，digest 由服务端用
+- 期望配置：agent 不读 LoadBalancer 与 LoadBalancerBackend，而读主机的分配（`GET …/{name}/assignments` 与
+  `…/assignments:watch`）：全部项目中未在删除的 LoadBalancer，引用的 LoadBalancerBackend 已展开，digest 由服务端用
   `Snapshot.Digest` 算出（维护者确认）。agent 因此不需要任何项目的权限。删除中的 LoadBalancer 不再分配，agent
   按它移除孤儿配置的方式清理；主机删除中时 list 带 `purge`、watch 推送 `PURGE`，分配是 agent 唯一的期望状态
   来源（维护者选择；否决 agent 轮询自己的主机看删除：要等一个周期，且期望状态分在两处）。分配不另存一份：
-  watch 跟随 LoadBalancer、Backend 与主机的变更，对每个变更读出受影响的分配的当前状态推送，事件因此是幂等的；
+  watch 跟随 LoadBalancer、LoadBalancerBackend 与主机的变更，对每个变更读出受影响的分配的当前状态推送，事件因此是幂等的；
   同一 revision 的多个事件只有最后一个带 id，重连不会跳过其余的。主机移除或调用方不再有权限时流结束。
 - LoadBalancer 的 status：收敛循环只写确认过的 hostname；conditions（Programmed、ResolvedRefs、EndpointsReady、
-  Degraded，沿用 CRD 的语义）与各端口的成员数在读取时由聚合按主机报告与 Backend 判定，各主机上的明细只在主机的
+  Degraded，沿用 CRD 的语义）与各端口的成员数在读取时由聚合按主机报告与 LoadBalancerBackend 判定，各主机上的明细只在主机的
   status 中（维护者选择）。否决由收敛循环写入：同一事实存两处，每次健康翻转都是一次 revision 与审计记录。判定不是
-  对象的变更，watch 因此在主机报告、Backend 变更时，以及每隔 `server.Options.StatusResync`（心跳超时没有变更）
+  对象的变更，watch 因此在主机报告、LoadBalancerBackend 变更时，以及每隔 `server.Options.StatusResync`（心跳超时没有变更）
   重新判定项目中的对象，推送 status 与这条流上送出的不同的；流不知道 list 给出过什么，第一次判定会推送一次。
   在流的位置之后改过的对象不在重新判定中推送：它自己的变更随后送达，先推送会让客户端在 ADDED 之前看到 MODIFIED。
 - VIP 释放：删除中的 LoadBalancer 在每台主机都报告不再有它的配置、DNS 记录也删除之后才移除，VIP 随之释放。删除

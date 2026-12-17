@@ -491,14 +491,17 @@ func TestProjectOwnsItsResources(t *testing.T) {
 	_, err = c.CreateProject(t.Context(), &api.CreateProject{Name: team})
 	wantStatus(t, err, http.StatusConflict)
 
-	if _, err := c.CreateBackend(t.Context(), &api.CreateBackend{Name: web},
-		api.CreateBackendParams{Project: team}); err != nil {
+	if _, err := c.CreateLoadBalancerBackend(t.Context(), &api.CreateLoadBalancerBackend{Name: web},
+		api.CreateLoadBalancerBackendParams{Project: team}); err != nil {
 		t.Fatal("create backend:", err)
 	}
+	_, err = c.CreateLoadBalancerBackend(t.Context(), &api.CreateLoadBalancerBackend{Name: web},
+		api.CreateLoadBalancerBackendParams{Project: team})
+	wantStatus(t, err, http.StatusConflict)
 	err = c.DeleteProject(t.Context(), api.DeleteProjectParams{Project: team})
 	wantStatus(t, err, http.StatusConflict)
 
-	if err := c.DeleteBackend(t.Context(), api.DeleteBackendParams{Project: team, Name: web}); err != nil {
+	if err := c.DeleteLoadBalancerBackend(t.Context(), api.DeleteLoadBalancerBackendParams{Project: team, Name: web}); err != nil {
 		t.Fatal("delete backend:", err)
 	}
 	if err := c.DeleteProject(t.Context(), api.DeleteProjectParams{Project: team}); err != nil {
@@ -511,25 +514,25 @@ func TestProjectOwnsItsResources(t *testing.T) {
 func TestBackendSpec(t *testing.T) {
 	c := start(t, broker.Options{})
 	mustCreateProject(t, c, team)
-	create := func(name string, spec api.BackendSpec) (*api.Backend, error) {
-		return c.CreateBackend(t.Context(), &api.CreateBackend{Name: api.Name(name), Spec: spec},
-			api.CreateBackendParams{Project: team})
+	create := func(name string, spec api.LoadBalancerBackendSpec) (*api.LoadBalancerBackend, error) {
+		return c.CreateLoadBalancerBackend(t.Context(), &api.CreateLoadBalancerBackend{Name: api.Name(name), Spec: spec},
+			api.CreateLoadBalancerBackendParams{Project: team})
 	}
 
 	t.Run("defaults", func(t *testing.T) {
-		b, err := create("defaults", api.BackendSpec{
+		b, err := create("defaults", api.LoadBalancerBackendSpec{
 			Endpoints: []api.Endpoint{{Address: endpointIP, Port: 8080}, {Address: "web.example.internal", Port: 8080}},
 		})
 		if err != nil {
 			t.Fatal("create:", err)
 		}
 		hc := b.Spec.HealthCheck.Value
-		if b.Spec.ProxyProtocol.Value != api.BackendSpecProxyProtocolNone || b.Spec.DrainTimeout.Value != 30*time.Second ||
+		if b.Spec.ProxyProtocol.Value != api.LoadBalancerBackendSpecProxyProtocolNone || b.Spec.DrainTimeout.Value != 30*time.Second ||
 			hc.Type.Value != api.HealthCheckTypeTCP || hc.Interval.Value != 5*time.Second ||
 			hc.Timeout.Value != 3*time.Second || hc.HealthyThreshold.Value != 2 || hc.UnhealthyThreshold.Value != 3 {
 			t.Fatalf("defaults not applied: %+v", b.Spec)
 		}
-		got, err := c.GetBackend(t.Context(), api.GetBackendParams{Project: team, Name: "defaults"})
+		got, err := c.GetLoadBalancerBackend(t.Context(), api.GetLoadBalancerBackendParams{Project: team, Name: "defaults"})
 		if err != nil {
 			t.Fatal("get:", err)
 		}
@@ -538,7 +541,7 @@ func TestBackendSpec(t *testing.T) {
 		}
 	})
 
-	invalid := map[string]api.BackendSpec{
+	invalid := map[string]api.LoadBalancerBackendSpec{
 		"http-without-path": {HealthCheck: api.NewOptHealthCheck(api.HealthCheck{
 			Type:     api.NewOptHealthCheckType(api.HealthCheckTypeHTTP),
 			Interval: api.NewOptDuration(5 * time.Second), Timeout: api.NewOptDuration(3 * time.Second),
@@ -560,7 +563,7 @@ func TestBackendSpec(t *testing.T) {
 	}
 
 	t.Run("schema violation", func(t *testing.T) {
-		_, err := create("Upper", api.BackendSpec{})
+		_, err := create("Upper", api.LoadBalancerBackendSpec{})
 		if err == nil {
 			t.Fatal("invalid name accepted")
 		}

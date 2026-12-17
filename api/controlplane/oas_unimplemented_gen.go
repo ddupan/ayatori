@@ -13,13 +13,6 @@ type UnimplementedHandler struct{}
 
 var _ Handler = UnimplementedHandler{}
 
-// CreateBackend implements createBackend operation.
-//
-// POST /v1/projects/{project}/backends
-func (UnimplementedHandler) CreateBackend(ctx context.Context, req *CreateBackend, params CreateBackendParams) (r *Backend, _ error) {
-	return r, ht.ErrNotImplemented
-}
-
 // CreateLoadBalancer implements createLoadBalancer operation.
 //
 // VIP 与对象在同一事务中分配：请求的地址已被占用时返回
@@ -27,6 +20,13 @@ func (UnimplementedHandler) CreateBackend(ctx context.Context, req *CreateBacken
 //
 // POST /v1/projects/{project}/loadbalancers
 func (UnimplementedHandler) CreateLoadBalancer(ctx context.Context, req *CreateLoadBalancer, params CreateLoadBalancerParams) (r *LoadBalancer, _ error) {
+	return r, ht.ErrNotImplemented
+}
+
+// CreateLoadBalancerBackend implements createLoadBalancerBackend operation.
+//
+// POST /v1/projects/{project}/loadbalancerbackends
+func (UnimplementedHandler) CreateLoadBalancerBackend(ctx context.Context, req *CreateLoadBalancerBackend, params CreateLoadBalancerBackendParams) (r *LoadBalancerBackend, _ error) {
 	return r, ht.ErrNotImplemented
 }
 
@@ -65,15 +65,6 @@ func (UnimplementedHandler) CreateProjectRoleBinding(ctx context.Context, req *C
 	return r, ht.ErrNotImplemented
 }
 
-// DeleteBackend implements deleteBackend operation.
-//
-// 引用它的端口随后拒绝连接。.
-//
-// DELETE /v1/projects/{project}/backends/{name}
-func (UnimplementedHandler) DeleteBackend(ctx context.Context, params DeleteBackendParams) error {
-	return ht.ErrNotImplemented
-}
-
 // DeleteLoadBalancer implements deleteLoadBalancer operation.
 //
 // 对象进入删除流程（metadata.deletionRequestedAt），DNS
@@ -82,6 +73,15 @@ func (UnimplementedHandler) DeleteBackend(ctx context.Context, params DeleteBack
 // DELETE /v1/projects/{project}/loadbalancers/{name}
 func (UnimplementedHandler) DeleteLoadBalancer(ctx context.Context, params DeleteLoadBalancerParams) (r *LoadBalancer, _ error) {
 	return r, ht.ErrNotImplemented
+}
+
+// DeleteLoadBalancerBackend implements deleteLoadBalancerBackend operation.
+//
+// 引用它的端口随后拒绝连接。.
+//
+// DELETE /v1/projects/{project}/loadbalancerbackends/{name}
+func (UnimplementedHandler) DeleteLoadBalancerBackend(ctx context.Context, params DeleteLoadBalancerBackendParams) error {
+	return ht.ErrNotImplemented
 }
 
 // DeleteLoadBalancerHost implements deleteLoadBalancerHost operation.
@@ -117,13 +117,6 @@ func (UnimplementedHandler) DeleteProjectRoleBinding(ctx context.Context, params
 	return ht.ErrNotImplemented
 }
 
-// GetBackend implements getBackend operation.
-//
-// GET /v1/projects/{project}/backends/{name}
-func (UnimplementedHandler) GetBackend(ctx context.Context, params GetBackendParams) (r *Backend, _ error) {
-	return r, ht.ErrNotImplemented
-}
-
 // GetDiscovery implements getDiscovery operation.
 //
 // 登录与信任这个环境所需的信息，不需要认证。客户端第一次读取时还不信任服务端证书：它只用响应中的
@@ -139,6 +132,13 @@ func (UnimplementedHandler) GetDiscovery(ctx context.Context) (r *Discovery, _ e
 //
 // GET /v1/projects/{project}/loadbalancers/{name}
 func (UnimplementedHandler) GetLoadBalancer(ctx context.Context, params GetLoadBalancerParams) (r *LoadBalancer, _ error) {
+	return r, ht.ErrNotImplemented
+}
+
+// GetLoadBalancerBackend implements getLoadBalancerBackend operation.
+//
+// GET /v1/projects/{project}/loadbalancerbackends/{name}
+func (UnimplementedHandler) GetLoadBalancerBackend(ctx context.Context, params GetLoadBalancerBackendParams) (r *LoadBalancerBackend, _ error) {
 	return r, ht.ErrNotImplemented
 }
 
@@ -182,17 +182,17 @@ func (UnimplementedHandler) HeartbeatLoadBalancerHost(ctx context.Context, param
 	return ht.ErrNotImplemented
 }
 
-// ListBackends implements listBackends operation.
+// ListLoadBalancerBackends implements listLoadBalancerBackends operation.
 //
-// GET /v1/projects/{project}/backends
-func (UnimplementedHandler) ListBackends(ctx context.Context, params ListBackendsParams) (r *BackendList, _ error) {
+// GET /v1/projects/{project}/loadbalancerbackends
+func (UnimplementedHandler) ListLoadBalancerBackends(ctx context.Context, params ListLoadBalancerBackendsParams) (r *LoadBalancerBackendList, _ error) {
 	return r, ht.ErrNotImplemented
 }
 
 // ListLoadBalancerHostAssignments implements listLoadBalancerHostAssignments operation.
 //
 // 主机应落地的 LoadBalancer（ADR-0022）：全部项目中未在删除的
-// LoadBalancer，Backend 已展开。删除中的 LoadBalancer 不再分配，agent
+// LoadBalancer，LoadBalancerBackend 已展开。删除中的 LoadBalancer 不再分配，agent
 // 移除它的本机配置。主机删除中时 purge 为 true、没有分配：agent
 // 清空本机配置后报告 purged。 平台 admin 与该主机的 agent 可以读取。.
 //
@@ -258,19 +258,19 @@ func (UnimplementedHandler) ListProjects(ctx context.Context) (r *ProjectList, _
 	return r, ht.ErrNotImplemented
 }
 
-// ReplaceBackend implements replaceBackend operation.
-//
-// PUT /v1/projects/{project}/backends/{name}
-func (UnimplementedHandler) ReplaceBackend(ctx context.Context, req *ReplaceBackend, params ReplaceBackendParams) (r *Backend, _ error) {
-	return r, ht.ErrNotImplemented
-}
-
 // ReplaceLoadBalancer implements replaceLoadBalancer operation.
 //
 // Address 不可变；删除中的对象不可修改（409）。.
 //
 // PUT /v1/projects/{project}/loadbalancers/{name}
 func (UnimplementedHandler) ReplaceLoadBalancer(ctx context.Context, req *ReplaceLoadBalancer, params ReplaceLoadBalancerParams) (r *LoadBalancer, _ error) {
+	return r, ht.ErrNotImplemented
+}
+
+// ReplaceLoadBalancerBackend implements replaceLoadBalancerBackend operation.
+//
+// PUT /v1/projects/{project}/loadbalancerbackends/{name}
+func (UnimplementedHandler) ReplaceLoadBalancerBackend(ctx context.Context, req *ReplaceLoadBalancerBackend, params ReplaceLoadBalancerBackendParams) (r *LoadBalancerBackend, _ error) {
 	return r, ht.ErrNotImplemented
 }
 
@@ -289,8 +289,8 @@ func (UnimplementedHandler) ReplaceLoadBalancerHostStatus(ctx context.Context, r
 //
 // 从 revision（通常取自 list）之后推送分配的变化，与 list
 // 衔接不漏；事件是幂等的，重连后可能再次收到已经收到的 状态。一个
-// Backend 的变化可能同时改变多个分配：同一 revision 的事件只有最后一个带
-// id，从它重连不会跳过其余的。 主机开始删除时推送
+// LoadBalancerBackend 的变化可能同时改变多个分配：同一 revision
+// 的事件只有最后一个带 id，从它重连不会跳过其余的。 主机开始删除时推送
 // PURGE，之后不再推送分配；主机移除时流结束。断线重连时 Last-Event-ID
 // 优先于 revision。
 // 起点已不在保留范围内，或早于主机的创建（主机移除后同名重建）时返回

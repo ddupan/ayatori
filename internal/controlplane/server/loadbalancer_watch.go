@@ -23,7 +23,7 @@ var eventTypes = map[store.EventType]api.LoadBalancerEventEvent{
 // WatchLoadBalancers 在返回前完成订阅，起点过期时以 410 拒绝；流在客户端断开或订阅结束（跟不上）时
 // 结束，客户端以最后的事件 id 重连。授权与 list 相同，并对每个事件单独检查：撤销在流中途生效。
 //
-// status 中按主机报告算出的部分没有自己的变更：主机报告或 Backend 变更时，以及每隔 statusResync（agent
+// status 中按主机报告算出的部分没有自己的变更：主机报告或 LoadBalancerBackend 变更时，以及每隔 statusResync（agent
 // 失联只体现在心跳超时上），重新判定项目中的对象，推送 status 与这条流上送出的不同的。
 func (h *handler) WatchLoadBalancers(ctx context.Context, params api.WatchLoadBalancersParams) (*api.WatchLoadBalancersOK, error) {
 	project := string(params.Project)
@@ -35,7 +35,7 @@ func (h *handler) WatchLoadBalancers(ctx context.Context, params api.WatchLoadBa
 	if err != nil {
 		return nil, err
 	}
-	sub, err := h.changes.Subscribe(ctx, from, resource.KindLoadBalancer, resource.KindBackend, resource.KindLoadBalancerHost)
+	sub, err := h.changes.Subscribe(ctx, from, resource.KindLoadBalancer, resource.KindLoadBalancerBackend, resource.KindLoadBalancerHost)
 	if err != nil {
 		return nil, err
 	}
@@ -88,7 +88,7 @@ func (w *loadBalancerWatch) next(ctx context.Context, sub *broker.Subscription) 
 	switch {
 	case event.Kind == resource.KindLoadBalancer && project == w.project:
 		return w.changed(ctx, event)
-	case event.Kind == resource.KindLoadBalancerHost, event.Kind == resource.KindBackend && project == w.project:
+	case event.Kind == resource.KindLoadBalancerHost, event.Kind == resource.KindLoadBalancerBackend && project == w.project:
 		return w.restatus(ctx)
 	}
 	return nil, nil

@@ -29,7 +29,7 @@ func (h *handler) ListLoadBalancerHostAssignments(ctx context.Context,
 	return &api.HostAssignments{Purge: assignments.Purge, Items: items, Revision: formatRevision(revision)}, nil
 }
 
-// WatchLoadBalancerHostAssignments 跟随 LoadBalancer、Backend 与主机自己的变更，对每个变更推送受影响的分配的
+// WatchLoadBalancerHostAssignments 跟随 LoadBalancer、LoadBalancerBackend 与主机自己的变更，对每个变更推送受影响的分配的
 // 当前状态。授权与 list 相同，并在每次推送前重新检查：撤销在流中途生效。
 func (h *handler) WatchLoadBalancerHostAssignments(ctx context.Context,
 	params api.WatchLoadBalancerHostAssignmentsParams) (*api.WatchLoadBalancerHostAssignmentsOK, error) {
@@ -37,7 +37,7 @@ func (h *handler) WatchLoadBalancerHostAssignments(ctx context.Context,
 	if err != nil {
 		return nil, err
 	}
-	sub, err := h.changes.Subscribe(ctx, from, resource.KindLoadBalancer, resource.KindBackend, resource.KindLoadBalancerHost)
+	sub, err := h.changes.Subscribe(ctx, from, resource.KindLoadBalancer, resource.KindLoadBalancerBackend, resource.KindLoadBalancerHost)
 	if err != nil {
 		return nil, err
 	}
@@ -93,7 +93,7 @@ type sentAssignment struct {
 // step 把一个变更转为要推送的事件；done 表示主机已移除，流结束。
 //
 // HACK: 一个变更的事件只有最后一个带 id；同一 revision 的多个变更各自给出 id，从前一个重连会跳过后面的。现在每个
-// 写事务至多改 LoadBalancer、Backend、LoadBalancerHost 中的一个对象，所以不会发生；出现批量写入时，broker 按
+// 写事务至多改 LoadBalancer、LoadBalancerBackend、LoadBalancerHost 中的一个对象，所以不会发生；出现批量写入时，broker 按
 // revision 成批送达，id 只给每批的最后一个事件。
 func (w *assignmentWatch) step(ctx context.Context, event store.Event) (events []api.WatchLoadBalancerHostAssignmentsOKEvent,
 	done bool, err error) {
@@ -127,7 +127,7 @@ func (w *assignmentWatch) step(ctx context.Context, event store.Event) (events [
 			events, err = w.remove(ctx, events, event)
 		}
 		return withID(events, event.Revision), false, err
-	case event.Kind == resource.KindBackend:
+	case event.Kind == resource.KindLoadBalancerBackend:
 		snapshots, err := w.resources.AssignmentsUsing(ctx, project, name)
 		if err != nil {
 			return nil, false, err

@@ -11,7 +11,7 @@ import (
 )
 
 // HostAssignments 是 LB 主机的期望配置（ADR-0022）：每台主机都落地全部项目中未在删除的 LoadBalancer，引用的
-// Backend 已展开。Purge 表示主机删除中，没有分配：agent 清空本机配置后报告 purged。
+// LoadBalancerBackend 已展开。Purge 表示主机删除中，没有分配：agent 清空本机配置后报告 purged。
 type HostAssignments struct {
 	Purge         bool
 	LoadBalancers []loadbalancer.Snapshot
@@ -63,11 +63,11 @@ func (s *Store) AssignmentsUsing(ctx context.Context, project, backend string) (
 	return snapshots, err
 }
 
-// Expand 按当前的 Backend 展开 lb，用于已不再分配的 LoadBalancer 最后的分配。
+// Expand 按当前的 LoadBalancerBackend 展开 lb，用于已不再分配的 LoadBalancer 最后的分配。
 func (s *Store) Expand(ctx context.Context, lb LoadBalancer) (loadbalancer.Snapshot, error) {
 	var snapshot loadbalancer.Snapshot
 	err := s.db.Read(ctx, func(tx pgx.Tx, _ store.Revision) error {
-		backends, err := projectBackends(ctx, tx, []string{lb.Meta.Project})
+		backends, err := projectLoadBalancerBackends(ctx, tx, []string{lb.Meta.Project})
 		snapshot = expand(lb, backends)
 		return err
 	})
@@ -89,7 +89,7 @@ func assigned(ctx context.Context, tx pgx.Tx, where string, args ...any) ([]load
 	for _, lb := range lbs {
 		projects = append(projects, lb.Meta.Project)
 	}
-	backends, err := projectBackends(ctx, tx, projects)
+	backends, err := projectLoadBalancerBackends(ctx, tx, projects)
 	if err != nil {
 		return nil, err
 	}
@@ -100,22 +100,22 @@ func assigned(ctx context.Context, tx pgx.Tx, where string, args ...any) ([]load
 	return snapshots, nil
 }
 
-// projectBackends 以 project/name 为 key 读出这些项目的 Backend。
-func projectBackends(ctx context.Context, tx pgx.Tx, projects []string) (map[string]Backend, error) {
-	rows, err := tx.Query(ctx, `SELECT `+backendColumns+` FROM backends WHERE project = ANY($1)`, projects)
+// projectLoadBalancerBackends 以 project/name 为 key 读出这些项目的 LoadBalancerBackend。
+func projectLoadBalancerBackends(ctx context.Context, tx pgx.Tx, projects []string) (map[string]LoadBalancerBackend, error) {
+	rows, err := tx.Query(ctx, `SELECT `+loadBalancerBackendColumns+` FROM load_balancer_backends WHERE project = ANY($1)`, projects)
 	if err != nil {
 		return nil, err
 	}
-	items, err := pgx.CollectRows(rows, scanBackend)
-	backends := make(map[string]Backend, len(items))
+	items, err := pgx.CollectRows(rows, scanLoadBalancerBackend)
+	backends := make(map[string]LoadBalancerBackend, len(items))
 	for _, b := range items {
 		backends[b.Meta.key()] = b
 	}
 	return backends, err
 }
 
-// expand 是 lb 落地到主机的期望配置。引用的 Backend 不存在时端口没有 endpoint，拒绝连接。
-func expand(lb LoadBalancer, backends map[string]Backend) loadbalancer.Snapshot {
+// expand 是 lb 落地到主机的期望配置。引用的 LoadBalancerBackend 不存在时端口没有 endpoint，拒绝连接。
+func expand(lb LoadBalancer, backends map[string]LoadBalancerBackend) loadbalancer.Snapshot {
 	snapshot := loadbalancer.Snapshot{
 		Owner:     address.Owner{Namespace: lb.Meta.Project, Name: lb.Meta.Name, UID: lb.Meta.UID.String()},
 		Requested: lb.Spec.Address,
