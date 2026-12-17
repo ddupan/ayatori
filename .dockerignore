@@ -12,3 +12,7 @@
 # Re-include Go module files
 !go.mod
 !go.sum
+
+# go:embed 的非 Go 文件（go list -deps -f '{{.EmbedPatterns}}' 列出）
+!internal/controlplane/authz/model.fga
+!internal/controlplane/store/migrations/*.sql
