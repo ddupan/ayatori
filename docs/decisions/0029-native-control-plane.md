@@ -345,6 +345,43 @@ Terraform provider 声明一个 LB。
 - 代价：strip 后的二进制 19.7MB → 31.3MB；新增直接依赖 openfga、openfga/api、openfga/language。
 - 测量条件：本机 Docker PostgreSQL，`SELECT 1` 往返约 0.12ms；生产库经网络时，查询扇出会放大延迟。
 
+**LB PoC 结果**（2026-12-17，`dev/native-api`；native 纵向切片已全部合入，Terraform 声明 LB 见
+terraform-provider-homelab 的 `homelab_ayatori_loadbalancer`）。各判定标准由下列集成测试覆盖（真实 PostgreSQL、
+PowerDNS、HAProxy 与子进程）：
+
+1. 事务：`server` 的 `TestConcurrentCreatesRequestingSameAddressOnlyOneSucceeds`、
+   `TestConcurrentAutoAllocationsGetDistinctAddressesUntilPoolIsExhausted`；删除顺序见 `lb` 的
+   `TestHostnameIsPublishedAndRemovedBeforeAddressIsReleased`、`TestAddressIsReleasedOnlyAfterEveryHostRemovedItsConfig`。
+   控制面代码中没有 finalizer。成立。
+2. 可见性：`server` 的 `TestListsShowOnlyWhatTheCallerCanSee`、`TestWatchChecksEveryEvent`、
+   `TestStatusChangesReachOnlyThoseWhoSeeTheLoadBalancer`；撤销见 `authz` 的 `TestRevocationTakesEffectOnNextCheck`；
+   投射停住时滞后指标上升、恢复后归零见 `projection` 的 `TestFailureHoldsTheWatermarkUntilChangesApply`。成立。
+3. broker 契约：`broker` 的集成测试用与 LB 无关的类型写成，覆盖 list 后 watch 在并发写入下不漏不乱、多类按提交
+   顺序、broker 重启后续传、revision 压缩或超出窗口时过期、慢订阅方被结束。换事件来源时替换其中的
+   `startBroker` 复用。成立。
+4. 恢复：Agent 侧的启动早于主机声明、重启补上停机期间的增删、控制面不可达期间不清理、删除主机后清空，在
+   `TestAgentFollowsNativeControlPlane` 中对 native 控制面通过。主进程侧：DNS 写入生效但应答丢失
+   （`TestUncertainDNSWritesConvergeOnWhatTheZoneHolds`）、写入生效后主进程在调用返回前退出
+   （`TestRestartMidDNSWriteConverges`）、DNS 不可达时跨重启保持删除中（`TestDeletionWaitsForDNSAcrossRestarts`）、
+   投射在停机期间的变更（`projection` 的 `TestRestartConvergesOnChangesMadeWhileStopped`）。子进程卡住、崩溃、
+   随父进程退出见 `dnsplugin` 的集成测试。成立。
+5. 代价（非空且非纯注释的行，不含测试、生成代码与测试夹具包；按目录与文件归类）：
+
+   | 类别 | 行数 | 内容 |
+   |---|---|---|
+   | Kubernetes machinery 的替代 | 3,056 | 存储与变更表、broker、workqueue、认证、授权与投射、审计、角色绑定、项目、子进程框架 |
+   | 胶水层 | 1,023 | HTTP 处理与转换、装配、主进程参数 |
+   | LB 在控制面的部分 | 1,482 | LoadBalancer、LoadBalancerBackend、LoadBalancerHost 的存储与 status 判定、assignments、watch、收敛循环 |
+   | 领域与 adapter（`internal/loadbalancer/domain`、`adapter`） | 0 | 自分叉点以来没有改动 |
+   | 客户端 SDK | 1,007 | 取代 client-go 的那部分用法 |
+
+   另有 OpenAPI 描述 1,428 行（客户端与服务端由它生成）。lb-agent 改动（不含测试）为 +584/−191 行
+   （diff 行数）。参照：现有 LB controller 按同一口径 682 行（含地址分配与主机），另有 bootstrap 约 100 行、
+   VAP 44 行；LB 在控制面的部分约为它们的 1.8 倍，其中读取时判定 status、assignments 与 LB watch 共 587 行。
+   machinery 的替代由之后的资源共用。
+
+尚未完成：A 侧对照（envtest 上的 webhook authorizer + selector 授权）。
+
 ## 迁移
 
 1. 骨架：PostgreSQL schema 与迁移、认证、授权引擎、审计、broker、子进程框架。
