@@ -21,6 +21,9 @@ const (
 	// reportInterval 是检查本机报告是否变化的间隔。
 	reportInterval = 2 * time.Second
 	callTimeout    = 10 * time.Second
+	// registerBackoff、registerMaxBackoff：注册失败后的等待从 registerBackoff 起翻倍，不超过 registerMaxBackoff。
+	registerBackoff    = time.Second
+	registerMaxBackoff = 30 * time.Second
 )
 
 // nativePlane 是 native 控制面（ADR-0029）：agent 以本机 SPIRE agent 签发的 JWT-SVID 认证，跟随本机的分配，
@@ -54,8 +57,11 @@ func newNativePlane(config Config, logger *slog.Logger) (*nativePlane, error) {
 }
 
 func (p *nativePlane) Run(ctx context.Context, report func() hostReport, changed chan<- struct{}) {
+	if !p.register(ctx) {
+		return
+	}
 	go p.report(ctx, report)
-	// 中断包括起点过期的 410、权限尚未生效的 403、主机已移除的 404：Follow 退避后继续。
+	// 中断包括起点过期的 410、注册后权限尚未生效的 403、主机已移除的 404：Follow 退避后继续。
 	for event, err := range p.client.FollowLoadBalancerHostAssignments(ctx, p.host) {
 		if err != nil {
 			p.logger.Warn("跟随分配中断，稍后重试", "error", err)
@@ -63,6 +69,28 @@ func (p *nativePlane) Run(ctx context.Context, report func() hostReport, changed
 		}
 		p.apply(event)
 		signal(changed)
+	}
+}
+
+// register 注册本机，成功前退避重试；之后不再注册（ADR-0029，与 kubelet 注册 Node 相同）：运行中被移除的主机在
+// agent 重启后才回来。ctx 结束时返回 false。
+func (p *nativePlane) register(ctx context.Context) bool {
+	delay := registerBackoff
+	for {
+		callCtx, cancel := context.WithTimeout(ctx, callTimeout)
+		_, err := p.client.RegisterLoadBalancerHost(callCtx, api.RegisterLoadBalancerHostParams{Name: api.Name(p.host)})
+		cancel()
+		if err == nil {
+			p.logger.Info("已注册本机", "host", p.host)
+			return true
+		}
+		p.logger.Warn("注册本机失败，稍后重试", "host", p.host, "error", err)
+		select {
+		case <-ctx.Done():
+			return false
+		case <-time.After(delay):
+		}
+		delay = min(2*delay, registerMaxBackoff)
 	}
 }
 

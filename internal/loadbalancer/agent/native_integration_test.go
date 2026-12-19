@@ -25,6 +25,7 @@ import (
 	"go.ddupan.top/ayatori/internal/controlplane/authn"
 	"go.ddupan.top/ayatori/internal/controlplane/authn/authntest"
 	lbreconcile "go.ddupan.top/ayatori/internal/controlplane/lb"
+	"go.ddupan.top/ayatori/internal/controlplane/server"
 	"go.ddupan.top/ayatori/internal/loadbalancer/adapter/haproxy"
 	"go.ddupan.top/ayatori/internal/loadbalancer/agent"
 	"go.ddupan.top/ayatori/internal/loadbalancer/domain/address"
@@ -39,8 +40,8 @@ const (
 	nativeAgent    = "spiffe://lab.example.test/node/" + lbHost + "/ayatori-lb-agent"
 )
 
-// TestAgentFollowsNativeControlPlane：agent 以本机 Workload API 签发的 JWT-SVID 认证，跟随 native 控制面
-// 给本机的分配收敛 HAProxy，并在主机 status 中报告与哪份分配一致（ADR-0029）。主机稍后才声明、权限
+// TestAgentFollowsNativeControlPlane：agent 以本机 Workload API 签发的 JWT-SVID 认证，注册本机后跟随 native
+// 控制面给本机的分配收敛 HAProxy，并在主机 status 中报告与哪份分配一致（ADR-0029）。控制面稍后才可达、权限
 // 稍后才生效时重试；删除、重启、控制面不可达与删除主机的行为与 Kubernetes 控制面相同。
 func TestAgentFollowsNativeControlPlane(t *testing.T) {
 	port := resetHAProxy(t)
@@ -57,15 +58,23 @@ func TestAgentFollowsNativeControlPlane(t *testing.T) {
 	f.createBackend(t, "127.0.0.1")
 	web := f.create(t, "web", "10.62.0.5")
 
-	// agent 先于主机声明启动：分配读不到时不清理任何配置。
+	// agent 在控制面不可达时启动：注册不上、分配读不到时不清理任何配置，恢复后注册本机。
 	start := func() func() { return f.startAgent(t, port) }
+	f.api.cut()
 	stop := start()
 	time.Sleep(2 * agent.ConvergeInterval)
 	if got, err := hosts.Owners(t.Context(), proxy); err != nil || !slices.Equal(got, []string{orphanUID}) {
-		t.Fatalf("主机声明之前 Owners() = %v, %v", got, err)
+		t.Fatalf("注册之前 Owners() = %v, %v", got, err)
 	}
-	f.declareHost(t)
+	if host := f.host(t); host != nil {
+		t.Fatalf("控制面不可达时主机已存在：%+v", host)
+	}
+	f.api.restore(t)
+	waitForLong(t, "agent 注册本机", f.registered(t))
 	waitForLong(t, "收敛并报告与分配一致", f.matches(t, web))
+	if host := f.host(t); host.Spec.Agent != nativeAgent {
+		t.Fatalf("主机的 agent 是 %s", host.Spec.Agent)
+	}
 	waitForLong(t, "已不存在的 LoadBalancer 的配置被删除", f.owners(t, web.Metadata.UID.String()))
 	if host := f.host(t); host == nil || !host.Agent.Connected {
 		t.Fatalf("agent 应在线：%+v", host)
@@ -119,9 +128,15 @@ func TestAgentFollowsNativeControlPlane(t *testing.T) {
 		}
 		waitForLong(t, "本机配置全部清除", f.owners(t))
 		waitForLong(t, "主机移除", func() bool { return f.host(t) == nil })
-		// agent 仍在运行，主机重新声明后照常收敛（退役须先停 agent）。
-		f.declareHost(t)
-		waitForLong(t, "重新声明后照常收敛", f.matches(t, doomed))
+		// 运行中的 agent 不再注册（与 kubelet 相同）；重启后注册，照常收敛（退役须先删除 SPIRE 条目）。
+		time.Sleep(2 * agent.ConvergeInterval)
+		if host := f.host(t); host != nil {
+			t.Fatalf("运行中的 agent 重新注册了主机：%+v", host)
+		}
+		stop()
+		stop = start()
+		waitForLong(t, "重启后注册本机", f.registered(t))
+		waitForLong(t, "照常收敛", f.matches(t, doomed))
 	})
 }
 
@@ -142,12 +157,16 @@ func startNative(t *testing.T) *native {
 	spire.Attest(nativeAgent)
 	spire.Serve(t)
 	t.Setenv("SPIFFE_ENDPOINT_SOCKET", spire.Socket())
+	hostAgents, err := server.ParseHostAgents("spiffe://lab.example.test/node/{host}/ayatori-lb-agent", "lab.example.test")
+	if err != nil {
+		t.Fatal(err)
+	}
 	a, err := app.New(t.Context(), app.Config{DSN: testenv.PostgreSQLDatabase(t),
 		Pool:           address.Pool{Prefix: netip.MustParsePrefix(vipPool)},
 		LoadBalancer:   lbreconcile.Options{Retry: 100 * time.Millisecond, Observe: time.Second},
 		Authentication: authn.Config{Audience: nativeAudience, Users: users.Config(), Workloads: spire.Config()},
-		Admins:         []string{"user:" + nativeAdmin},
-		Logger:         slog.New(slog.DiscardHandler)})
+		Admins:         []string{"user:" + nativeAdmin}, HostAgents: hostAgents,
+		Logger: slog.New(slog.DiscardHandler)})
 	if err != nil {
 		t.Fatal("app:", err)
 	}
@@ -217,14 +236,6 @@ func (f *native) startAgent(t *testing.T, dataPlanePort int) func() {
 	return stop
 }
 
-func (f *native) declareHost(t *testing.T) {
-	t.Helper()
-	if _, err := f.admin.CreateLoadBalancerHost(t.Context(), &api.CreateLoadBalancerHost{Name: lbHost,
-		Spec: api.LoadBalancerHostSpec{Agent: nativeAgent}}); err != nil {
-		t.Fatal("declare host:", err)
-	}
-}
-
 func (f *native) backend(endpoint string) api.LoadBalancerBackendSpec {
 	return api.LoadBalancerBackendSpec{Endpoints: []api.Endpoint{{Address: endpoint, Port: 5555}}}
 }
@@ -285,6 +296,10 @@ func (f *native) host(t *testing.T) *api.LoadBalancerHost {
 		return nil
 	}
 	return host
+}
+
+func (f *native) registered(t *testing.T) func() bool {
+	return func() bool { return f.host(t) != nil }
 }
 
 // assignment 是控制面给主机的 lb 的分配。

@@ -107,8 +107,8 @@ func TestStatusIsJudgedFromTheHostReports(t *testing.T) {
 	checkCondition(t, lb, api.LoadBalancerConditionTypeDegraded, condition{reason: loadbalancer.ReasonAllHostsReady})
 	checkPort(t, lb, 2, 0)
 
-	declareHost(t, c, lb1, lb1Agent)
-	declareHost(t, c, lb2, lb2Agent)
+	registerHost(t, c, lb1, lb1Agent)
+	registerHost(t, c, lb2, lb2Agent)
 	checkCondition(t, getLB(t, c), api.LoadBalancerConditionTypeDegraded,
 		condition{status: true, reason: loadbalancer.ReasonHostsDegraded, message: "未就绪的主机：lb-1, lb-2"})
 
@@ -138,7 +138,7 @@ func TestStatusIsJudgedFromTheHostReports(t *testing.T) {
 func TestUnannouncedAddressIsNotProgrammed(t *testing.T) {
 	c := start(t, broker.Options{})
 	setUpServedLB(t, c, endpointIP)
-	declareHost(t, c, lb1, lb1Agent)
+	registerHost(t, c, lb1, lb1Agent)
 	agent := c.asWorkload(t, lb1Agent)
 	assignment := byKey(mustAssignments(t, agent, lb1))[team+"/"+web]
 	status := hostServing(assignment, hostServer(endpointIP, "UP"))
@@ -167,8 +167,8 @@ func TestMissingBackendIsReportedAsUnresolved(t *testing.T) {
 func TestDisconnectedAgentDegradesTheLoadBalancer(t *testing.T) {
 	c := start(t, broker.Options{})
 	setUpServedLB(t, c, endpointIP)
-	declareHost(t, c, lb1, lb1Agent)
-	declareHost(t, c, lb2, lb2Agent)
+	registerHost(t, c, lb1, lb1Agent)
+	registerHost(t, c, lb2, lb2Agent)
 	serve(t, c, lb1, lb1Agent, hostServer(endpointIP, "UP"))
 	serve(t, c, lb2, lb2Agent, hostServer(endpointIP, "UP"))
 
@@ -197,7 +197,7 @@ func quiet(o *server.Options) { o.StatusResync = time.Hour }
 func TestWatchFollowsHostReportsAndBackends(t *testing.T) {
 	c := start(t, broker.Options{}, quiet)
 	setUpServedLB(t, c, endpointIP)
-	declareHost(t, c, lb1, lb1Agent)
+	registerHost(t, c, lb1, lb1Agent)
 	s := watch(t, c, api.WatchLoadBalancersParams{Project: team, Revision: api.NewOptString(listRevision(t, c))})
 
 	serve(t, c, lb1, lb1Agent, hostServer(endpointIP, "UP"))
@@ -237,7 +237,7 @@ func TestStatusChangesReachOnlyThoseWhoSeeTheLoadBalancer(t *testing.T) {
 func TestWatchRejudgesWhenAnAgentGoesQuiet(t *testing.T) {
 	c := start(t, broker.Options{}, func(o *server.Options) { o.StatusResync = 200 * time.Millisecond })
 	setUpServedLB(t, c, endpointIP)
-	declareHost(t, c, lb1, lb1Agent)
+	registerHost(t, c, lb1, lb1Agent)
 	s := watch(t, c, api.WatchLoadBalancersParams{Project: team, Revision: api.NewOptString(listRevision(t, c))})
 
 	// 流不知道 list 给出过什么：第一次判定推送一次未在流上送出过的对象。

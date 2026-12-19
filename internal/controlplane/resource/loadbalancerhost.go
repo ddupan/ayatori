@@ -2,6 +2,7 @@ package resource
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/netip"
 	"time"
@@ -16,7 +17,7 @@ import (
 // AgentStaleAfter 内没有心跳的 agent 视为失联。
 const AgentStaleAfter = time.Minute
 
-// LoadBalancerHost 是一台 LB 主机，由平台 admin 声明，写明它的 agent（ADR-0022、ADR-0029）。agent 读取主机、
+// LoadBalancerHost 是一台 LB 主机，由它的 agent 注册（ADR-0022、ADR-0029）。agent 读取主机、
 // 写入 status 与心跳；删除时 agent 清空本机配置后报告 purged，主机在同一写入中移除。
 type LoadBalancerHost struct {
 	Meta   Meta                   `json:"metadata"`
@@ -108,12 +109,25 @@ func loadBalancerHostName(name string) string { return fmt.Sprintf("loadbalancer
 
 var selectLoadBalancerHost = `SELECT ` + loadBalancerHostColumns + ` FROM load_balancer_hosts WHERE name = $1`
 
-func (s *Store) CreateLoadBalancerHost(ctx context.Context, name string, spec LoadBalancerHostSpec) (LoadBalancerHost, error) {
+// RegisterLoadBalancerHost 注册主机，spec.Agent 是注册它的 agent。同名主机已由同一 agent 持有（包括删除中）时
+// 原样返回，不写入：agent 每次启动都注册，删除中的主机仍要由它清空本机配置。名字或 agent 已属于另一台主机时
+// 返回 ErrAlreadyExists。
+func (s *Store) RegisterLoadBalancerHost(ctx context.Context, name string, spec LoadBalancerHostSpec) (LoadBalancerHost, error) {
 	if err := spec.validate(); err != nil {
 		return LoadBalancerHost{}, err
 	}
 	var h LoadBalancerHost
 	err := s.write(ctx, func(tx *store.Tx) error {
+		current, err := lock(ctx, tx, scanLoadBalancerHost, loadBalancerHostName(name), selectLoadBalancerHost, name)
+		switch {
+		case err == nil && current.Spec.Agent == spec.Agent:
+			h = current
+			return nil
+		case err == nil:
+			return fmt.Errorf("%s belongs to agent %s: %w", loadBalancerHostName(name), current.Spec.Agent, ErrAlreadyExists)
+		case !errors.Is(err, ErrNotFound):
+			return err
+		}
 		rows, err := tx.Query(ctx, `INSERT INTO load_balancer_hosts (name, revision, created_revision, agent) VALUES ($1, $2, $2, $3)
 			RETURNING `+loadBalancerHostColumns, name, tx.Revision(), spec.Agent)
 		if err != nil {
@@ -126,6 +140,7 @@ func (s *Store) CreateLoadBalancerHost(ctx context.Context, name string, spec Lo
 	})
 	switch constraint(err, uniqueViolation) {
 	case "load_balancer_hosts_pkey":
+		// 并发注册同名主机：另一个事务先提交了。
 		return h, fmt.Errorf("%s: %w", loadBalancerHostName(name), ErrAlreadyExists)
 	case "load_balancer_hosts_agent_key":
 		return h, fmt.Errorf("agent %s already belongs to another host: %w", spec.Agent, ErrAlreadyExists)

@@ -33,6 +33,8 @@ type Config struct {
 	Authentication authn.Config
 	// Admins 是始终拥有全部权限的主体（如 group:ayatori-admins），见 server.Options。
 	Admins []string
+	// HostAgents 决定哪个 agent 可以注册哪台 LB 主机，见 server.Options。
+	HostAgents server.HostAgents
 	// DiscoveryCA 是发现信息中公布的服务端证书 CA（PEM）；服务端证书由系统信任的 CA 签发时为空。
 	DiscoveryCA []byte
 	// AuditRetention 是审计记录的保留期，默认 400 天（同 GCP 的 Admin Activity 审计日志）。
@@ -100,7 +102,7 @@ func New(ctx context.Context, config Config) (*App, error) {
 		discovery.Issuer = config.Authentication.Users.URL
 	}
 	if a.Handler, err = server.New(resources, a.changes, server.Options{
-		Authenticator: authenticator, Authorizer: engine, Projection: a.projector, Admins: config.Admins,
+		Authenticator: authenticator, Authorizer: engine, Projection: a.projector, Admins: config.Admins, HostAgents: config.HostAgents,
 		Discovery: discovery, Logger: config.Logger,
 	}); err != nil {
 		a.Close()

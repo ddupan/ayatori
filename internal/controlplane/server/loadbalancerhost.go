@@ -7,9 +7,14 @@ import (
 	"go.ddupan.top/ayatori/internal/controlplane/resource"
 )
 
-func (h *handler) CreateLoadBalancerHost(ctx context.Context, req *api.CreateLoadBalancerHost) (*api.LoadBalancerHost, error) {
-	host, err := h.resources.CreateLoadBalancerHost(ctx, string(req.Name), resource.LoadBalancerHostSpec{Agent: req.Spec.Agent})
-	return toLoadBalancerHostResult(host, err)
+// RegisterLoadBalancerHost 以调用方为 agent 注册主机；授权已确认调用方是这台主机应有的 agent。
+func (h *handler) RegisterLoadBalancerHost(ctx context.Context, params api.RegisterLoadBalancerHostParams) (*api.LoadBalancerHost, error) {
+	p, err := principal(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return toLoadBalancerHostResult(h.resources.RegisterLoadBalancerHost(ctx, string(params.Name),
+		resource.LoadBalancerHostSpec{Agent: p.APISubject()}))
 }
 
 func (h *handler) GetLoadBalancerHost(ctx context.Context, params api.GetLoadBalancerHostParams) (*api.LoadBalancerHost, error) {

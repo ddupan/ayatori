@@ -3,6 +3,7 @@
 package server_test
 
 import (
+	"errors"
 	"net/http"
 	"net/netip"
 	"slices"
@@ -15,6 +16,8 @@ import (
 
 	api "go.ddupan.top/ayatori/api/controlplane"
 	"go.ddupan.top/ayatori/internal/controlplane/broker"
+	"go.ddupan.top/ayatori/internal/controlplane/resource"
+	"go.ddupan.top/ayatori/internal/controlplane/server"
 )
 
 const (
@@ -23,21 +26,25 @@ const (
 	lb1Agent   = "spiffe://lab.example.test/node/lb-1/ayatori-lb-agent"
 	lb2Agent   = "spiffe://lab.example.test/node/lb-2/ayatori-lb-agent"
 	reportOp   = "replaceLoadBalancerHostStatus"
-	declareOp  = "createLoadBalancerHost"
+	registerOp = "registerLoadBalancerHost"
 	heartbeat  = "heartbeatLoadBalancerHost"
 	deleteHost = "deleteLoadBalancerHost"
 	// platformAdmin 由角色绑定授予平台 admin，与部署方声明的 root 不同，经授权引擎检查。
 	platformAdmin = "user:pat"
 )
 
-func declareHost(t *testing.T, c *testServer, name, agent string) *api.LoadBalancerHost {
+// registerHost 是 agent 注册自己的主机。
+func registerHost(t *testing.T, c *testServer, name, agent string) *api.LoadBalancerHost {
 	t.Helper()
-	h, err := c.CreateLoadBalancerHost(t.Context(), &api.CreateLoadBalancerHost{Name: api.Name(name),
-		Spec: api.LoadBalancerHostSpec{Agent: agent}})
+	h, err := register(c.asWorkload(t, agent), t, name)
 	if err != nil {
-		t.Fatalf("declare host %s: %v", name, err)
+		t.Fatalf("register host %s: %v", name, err)
 	}
 	return h
+}
+
+func register(c *testServer, t *testing.T, name string) (*api.LoadBalancerHost, error) {
+	return c.RegisterLoadBalancerHost(t.Context(), api.RegisterLoadBalancerHostParams{Name: api.Name(name)})
 }
 
 func getHost(c *testServer, t *testing.T, name string) (*api.LoadBalancerHost, error) {
@@ -74,7 +81,7 @@ func countRecords(records []api.AuditRecord, subject, operation string, decision
 	}))
 }
 
-func TestPlatformAdminDeclaresHosts(t *testing.T) {
+func TestAgentRegistersItsOwnHost(t *testing.T) {
 	c := start(t, broker.Options{})
 	ctx := t.Context()
 	mustCreateProject(t, c, team)
@@ -84,9 +91,14 @@ func TestPlatformAdminDeclaresHosts(t *testing.T) {
 	}
 	pat := c.as(t, "pat")
 
-	host := declareHost(t, pat, lb1, lb1Agent)
+	host := registerHost(t, c, lb1, lb1Agent)
 	if host.Spec.Agent != lb1Agent || host.Status.Ready || host.Agent.Connected || host.Agent.LastSeen.Set {
-		t.Fatalf("declared host: %+v", host)
+		t.Fatalf("registered host: %+v", host)
+	}
+	// agent 每次启动都注册：已是它的主机时原样返回，不写入。
+	again := registerHost(t, c, lb1, lb1Agent)
+	if again.Metadata.UID != host.Metadata.UID || again.Metadata.Revision != host.Metadata.Revision {
+		t.Fatalf("registering again changed the host: %+v -> %+v", host.Metadata, again.Metadata)
 	}
 	list, err := pat.ListLoadBalancerHosts(ctx)
 	if err != nil {
@@ -96,39 +108,86 @@ func TestPlatformAdminDeclaresHosts(t *testing.T) {
 		t.Fatalf("list: %+v", list.Items)
 	}
 
-	// 一个 agent 只属于一台主机。
-	_, err = pat.CreateLoadBalancerHost(ctx, &api.CreateLoadBalancerHost{Name: lb2, Spec: api.LoadBalancerHostSpec{Agent: lb1Agent}})
-	wantStatus(t, err, http.StatusConflict)
-	_, err = pat.CreateLoadBalancerHost(ctx, &api.CreateLoadBalancerHost{Name: lb1, Spec: api.LoadBalancerHostSpec{Agent: lb2Agent}})
-	wantStatus(t, err, http.StatusConflict)
-	_, err = pat.CreateLoadBalancerHost(ctx, &api.CreateLoadBalancerHost{Name: lb2,
-		Spec: api.LoadBalancerHostSpec{Agent: "spiffe://lab.example.test/node//ayatori-lb-agent"}})
-	wantStatus(t, err, http.StatusUnprocessableEntity)
-
-	// 项目 admin 与 agent 都不能声明或列出主机：agent 不能自行注册。
-	for name, caller := range map[string]*testServer{"project admin": c.as(t, "ed"), "agent": c.asWorkload(t, lb1Agent)} {
-		_, err = caller.CreateLoadBalancerHost(ctx, &api.CreateLoadBalancerHost{Name: "lb-9", Spec: api.LoadBalancerHostSpec{Agent: lb2Agent}})
-		if !isStatus(err, http.StatusForbidden) {
-			t.Errorf("%s declares a host: %v", name, err)
+	// 只有 SPIFFE ID 符合模板的 agent 能注册，且只能注册自己的主机；管理员也不能代为注册。
+	for name, caller := range map[string]*testServer{
+		"another host's agent": c.asWorkload(t, lb1Agent),
+		"other workload":       c.asWorkload(t, "spiffe://lab.example.test/node/lb-2/other"),
+		"deployment admin":     c,
+		"pat (platform admin)": pat,
+		"ed (project admin)":   c.as(t, "ed"),
+	} {
+		if _, err := register(caller, t, lb2); !isStatus(err, http.StatusForbidden) {
+			t.Errorf("%s registers %s: %v", name, lb2, err)
 		}
+	}
+	for name, caller := range map[string]*testServer{"project admin": c.as(t, "ed"), "agent": c.asWorkload(t, lb1Agent)} {
 		if _, err = caller.ListLoadBalancerHosts(ctx); !isStatus(err, http.StatusForbidden) {
 			t.Errorf("%s lists hosts: %v", name, err)
 		}
 	}
-	declared := slices.IndexFunc(platformLog(t, c), func(r api.AuditRecord) bool {
-		return r.Operation == declareOp && r.Subject == platformAdmin && r.Decision == api.AuditRecordDecisionAllowed &&
-			r.Target == "loadbalancerhosts/"+lb1 && r.Status.Value == http.StatusCreated
+
+	records := platformLog(t, c)
+	allowed := slices.DeleteFunc(slices.Clone(records), func(r api.AuditRecord) bool {
+		return r.Operation != registerOp || r.Decision != api.AuditRecordDecisionAllowed
 	})
-	if declared < 0 {
-		t.Fatalf("no audit record of the declaration in %v", operations(platformLog(t, c)))
+	if len(allowed) != 1 || allowed[0].Subject != lb1Agent || allowed[0].Target != "loadbalancerhosts/"+lb1 ||
+		allowed[0].GrantedBy.Value != api.AuditRecordGrantedByAgentIdentity || allowed[0].Status.Value != http.StatusOK {
+		t.Fatalf("audit of the registration: %+v", allowed)
+	}
+	if n := countRecords(records, platformAdmin, registerOp, api.AuditRecordDecisionDenied); n != 1 {
+		t.Fatalf("%d denied registrations by %s in %v", n, platformAdmin, operations(records))
+	}
+}
+
+// 删除中的主机仍要由它的 agent 清空本机配置：重启的 agent 注册时拿回它，而不是被拒绝；移除后再注册是新的主机。
+func TestRegisteringAHostBeingDeletedReturnsIt(t *testing.T) {
+	c := start(t, broker.Options{})
+	agent := c.asWorkload(t, lb1Agent)
+	host := registerHost(t, c, lb1, lb1Agent)
+	if _, err := c.DeleteLoadBalancerHost(t.Context(), api.DeleteLoadBalancerHostParams{Name: lb1}); err != nil {
+		t.Fatal(err)
+	}
+
+	deleting := registerHost(t, c, lb1, lb1Agent)
+	if deleting.Metadata.UID != host.Metadata.UID || !deleting.Metadata.DeletionRequestedAt.Set {
+		t.Fatalf("registering a host being deleted: %+v", deleting.Metadata)
+	}
+	if _, err := report(agent, t, lb1, purged()); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := getHost(c, t, lb1); !isStatus(err, http.StatusNotFound) {
+		t.Fatalf("host after purged: %v", err)
+	}
+	if again := registerHost(t, c, lb1, lb1Agent); again.Metadata.UID == host.Metadata.UID {
+		t.Fatalf("registering after removal returned the old host %s", host.Metadata.UID)
+	}
+}
+
+func TestNoHostRegistersWithoutAnAgentIDTemplate(t *testing.T) {
+	c := start(t, broker.Options{}, func(o *server.Options) { o.HostAgents = server.HostAgents{} })
+	if _, err := register(c.asWorkload(t, lb1Agent), t, lb1); !isStatus(err, http.StatusForbidden) {
+		t.Fatalf("register without a template: %v", err)
+	}
+}
+
+// 名字或 SPIFFE ID 已属于另一台主机只在模板改过后出现，API 无法构造，在存储上验证。
+func TestHostAndAgentBelongToOneAnother(t *testing.T) {
+	c := start(t, broker.Options{})
+	registerHost(t, c, lb1, lb1Agent)
+	ctx := resource.ControlPlane(t.Context(), "test", "")
+	if _, err := c.resources.RegisterLoadBalancerHost(ctx, lb1, resource.LoadBalancerHostSpec{Agent: lb2Agent}); !errors.Is(err, resource.ErrAlreadyExists) {
+		t.Fatalf("another agent registers %s: %v", lb1, err)
+	}
+	if _, err := c.resources.RegisterLoadBalancerHost(ctx, lb2, resource.LoadBalancerHostSpec{Agent: lb1Agent}); !errors.Is(err, resource.ErrAlreadyExists) {
+		t.Fatalf("%s registers a second host: %v", lb1Agent, err)
 	}
 }
 
 func TestAgentReportsOnlyItsOwnHost(t *testing.T) {
 	c := start(t, broker.Options{})
 	ctx := t.Context()
-	host := declareHost(t, c, lb1, lb1Agent)
-	declareHost(t, c, lb2, lb2Agent)
+	host := registerHost(t, c, lb1, lb1Agent)
+	registerHost(t, c, lb2, lb2Agent)
 	if _, err := c.CreatePlatformRoleBinding(ctx, &api.CreatePlatformRoleBinding{Role: adminRole, Subject: platformAdmin}); err != nil {
 		t.Fatal(err)
 	}
@@ -206,7 +265,7 @@ func (c *testServer) age(t *testing.T, name string, d time.Duration) {
 
 func TestHeartbeatShowsTheAgentConnected(t *testing.T) {
 	c := start(t, broker.Options{})
-	host := declareHost(t, c, lb1, lb1Agent)
+	host := registerHost(t, c, lb1, lb1Agent)
 	agent := c.asWorkload(t, lb1Agent)
 
 	before := time.Now()
@@ -248,7 +307,7 @@ func TestHeartbeatShowsTheAgentConnected(t *testing.T) {
 
 func TestHostIsRemovedOnceItsAgentReportsPurged(t *testing.T) {
 	c := start(t, broker.Options{})
-	declareHost(t, c, lb1, lb1Agent)
+	registerHost(t, c, lb1, lb1Agent)
 	agent := c.asWorkload(t, lb1Agent)
 
 	// purged 只对删除中的主机有意义。
@@ -289,16 +348,16 @@ func TestHostIsRemovedOnceItsAgentReportsPurged(t *testing.T) {
 	wantStatus(t, beat(agent, t, lb1), http.StatusForbidden)
 
 	// 同名主机与同一 agent 可以重新声明，agent 的权限随之恢复。
-	again := declareHost(t, c, lb1, lb1Agent)
+	again := registerHost(t, c, lb1, lb1Agent)
 	if got, err := getHost(agent, t, lb1); err != nil || got.Metadata.UID != again.Metadata.UID {
-		t.Fatalf("agent reads the redeclared host: %+v, %v", got, err)
+		t.Fatalf("agent reads the re-registered host: %+v, %v", got, err)
 	}
 }
 
 func TestForceDeleteRemovesAnUnreachableHost(t *testing.T) {
 	c := start(t, broker.Options{})
-	declareHost(t, c, lb1, lb1Agent)
-	declareHost(t, c, lb2, lb2Agent)
+	registerHost(t, c, lb1, lb1Agent)
+	registerHost(t, c, lb2, lb2Agent)
 	agent := c.asWorkload(t, lb1Agent)
 
 	removed, err := c.DeleteLoadBalancerHost(t.Context(), api.DeleteLoadBalancerHostParams{Name: lb1, Force: api.NewOptBool(true)})
@@ -332,7 +391,7 @@ func TestForceDeleteRemovesAnUnreachableHost(t *testing.T) {
 
 func TestVIPReportGivesAReasonExactlyWhenNotAnnounced(t *testing.T) {
 	c := start(t, broker.Options{})
-	declareHost(t, c, lb1, lb1Agent)
+	registerHost(t, c, lb1, lb1Agent)
 	agent := c.asWorkload(t, lb1Agent)
 	addr := netip.MustParseAddr("10.62.0.1")
 	for _, vip := range []api.HostVIP{
