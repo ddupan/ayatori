@@ -412,6 +412,37 @@ PowerDNS、HAProxy 与子进程）：
 给每个被授权者打标签，让 label selector 表达集合，代价是授权变化要改写对象；或在 apiserver 前加一层过滤代理或
 聚合 API，那就是在重做 native 的 list/watch。
 
+**Dev 部署结果**（2026-12-19，ddupan/ayatori#111）。控制面 `dev-native-ce7ddc3`（`dev/native-api` 的 fa21a3b 加
+控制面镜像 target）以 podman 容器运行在 ayatori-dev LXC，PostgreSQL 18 在同一 LXC；lb-dev-1/2 的 agent 同一提交
+构建，切到 native。两台主机启动后自行注册（审计 `grantedBy=agentIdentity`），开始心跳与跟随分配。用
+terraform-provider-homelab 的 `homelab_ayatori_*` 资源声明项目、后端、LB 与项目角色绑定；LB 从池中分得
+10.62.1.1，两台主机配置并宣告后，经 VIP 的 HTTPS 请求返回 200。
+
+延迟（顺序请求、单连接；客户端用 SDK 与本机 SPIFFE 身份；单位 ms，p50 / p95）：
+
+| 操作 | 平台 admin，绕过授权引擎（1 轮） | 项目 edit 绑定，经授权引擎（3 轮的范围） |
+|---|---|---|
+| discovery（不认证，基线） | 0.24 / 0.42 | 0.26–0.29 / 0.62–0.67 |
+| get LB | 0.96 / 3.4 | 4.5–5.7 / 12–12.9 |
+| list 项目内的 LB | 1.6 / 3.2 | 2.4–3.0 / 4.6–6.6 |
+| replace LB | 5.0 / 14 | 7.6–8.8 / 17.5–24.8 |
+| 写入到 watch 收到该 revision | 9.3 / 26 | 17.8–22.7 / 33.9–43.9 |
+| 加端口到 VIP 上可连接 | 4,002 / 4,017 | 3,992 / 4,008 |
+| 删端口到 VIP 上不可连接 | 5,002 / 5,012 | 5,004 / 5,017 |
+
+每轮 get、list、discovery 各 300–500 次，写入 50 次，增删端口 10 轮；失败均为 0。
+
+- 授权代价（两列之差）：get 的 `can_get` 检查 p50 约多 4ms，比 list 贵：`can_get` 是对象级授予、项目继承与
+  `service` 的并集，要读的 tuple 更多；list 只在项目级检查一次再在 SQL 中过滤，约多 1ms，与授权引擎 PoC 的项目级
+  结果一致。watch 对每个事件检查，投递 p50 约多 9ms。
+- 数据面收敛受 dataplaneapi 的 `reload_delay: 5`（homelab_loadbalancer 的配置）限制，不是控制面：写入到 watch
+  最慢 62ms，其余是 HAProxy reload 的等待。
+- 不能代表：规模（1 个项目、1 个 LB、十余个 tuple；规模见授权引擎 PoC）、网络（ayatori-dev 与客户端在同一台
+  主机，RTT 0.05ms；PostgreSQL 走本地 socket；lb-dev 到控制面 RTT 约 0.6ms）、并发。
+
+部署中发现并已修复：Chef why-run 在新节点上解析尚未创建的用户（homelab-cookbooks#37）、凭据脚本首次运行时
+重启尚不存在的 unit（homelab-cookbooks#40）；LB 主机的声明方式改为 agent 自行注册（#117，见「LB 主机与 Agent」）。
+
 ## 迁移
 
 1. 骨架：PostgreSQL schema 与迁移、认证、授权引擎、审计、broker、子进程框架。
