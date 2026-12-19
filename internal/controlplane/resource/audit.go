@@ -151,11 +151,11 @@ func objectPath(c store.Change) (string, error) {
 	case KindLoadBalancerBackend:
 		return "loadbalancerbackends/" + name, nil
 	case KindLoadBalancer:
-		return loadBalancers + "/" + name, nil
+		return loadBalancersPath + "/" + name, nil
 	case KindRoleBinding:
 		return "rolebindings/" + c.Key, nil
 	case KindLoadBalancerHost:
-		return loadBalancerHosts + "/" + name, nil
+		return loadBalancerHostsPath + "/" + name, nil
 	}
 	return "", fmt.Errorf("audit: no path for %s changes", c.Kind)
 }

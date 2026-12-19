@@ -92,17 +92,18 @@ func (spec LoadBalancerBackendSpec) validate() error {
 	return p.err()
 }
 
-const loadBalancerBackendColumns = `project, name, uid, revision, generation, created_at, spec`
+func (b LoadBalancerBackend) meta() Meta { return b.Meta }
 
-func scanLoadBalancerBackend(row pgx.CollectableRow) (LoadBalancerBackend, error) {
-	var b LoadBalancerBackend
-	err := row.Scan(&b.Meta.Project, &b.Meta.Name, &b.Meta.UID, &b.Meta.Revision, &b.Meta.Generation,
-		&b.Meta.CreatedAt, &b.Spec)
-	return b, err
-}
-
-func loadBalancerBackendName(project, name string) string {
-	return fmt.Sprintf("loadbalancerbackend %s/%s", project, name)
+var loadBalancerBackends = table[LoadBalancerBackend]{
+	kind: KindLoadBalancerBackend, name: "load_balancer_backends",
+	columns: `project, name, uid, revision, generation, created_at, spec`, keys: byProjectName,
+	scan: func(row pgx.CollectableRow) (LoadBalancerBackend, error) {
+		var b LoadBalancerBackend
+		err := row.Scan(&b.Meta.Project, &b.Meta.Name, &b.Meta.UID, &b.Meta.Revision, &b.Meta.Generation,
+			&b.Meta.CreatedAt, &b.Spec)
+		return b, err
+	},
+	describe: func(key ...any) string { return fmt.Sprintf("loadbalancerbackend %s/%s", key...) },
 }
 
 func (s *Store) CreateLoadBalancerBackend(ctx context.Context, project, name string, spec LoadBalancerBackendSpec) (LoadBalancerBackend, error) {
@@ -110,31 +111,19 @@ func (s *Store) CreateLoadBalancerBackend(ctx context.Context, project, name str
 		return LoadBalancerBackend{}, err
 	}
 	var b LoadBalancerBackend
-	err := s.write(ctx, func(tx *store.Tx) error {
-		rows, err := tx.Query(ctx, `INSERT INTO load_balancer_backends (project, name, revision, spec) VALUES ($1, $2, $3, $4)
-			RETURNING `+loadBalancerBackendColumns, project, name, tx.Revision(), spec)
-		if err != nil {
-			return err
-		}
-		if b, err = pgx.CollectExactlyOneRow(rows, scanLoadBalancerBackend); err != nil {
-			return err
-		}
-		return record(tx, KindLoadBalancerBackend, store.Added, b.Meta.key(), b)
+	err := s.write(ctx, func(tx *store.Tx) (err error) {
+		b, err = loadBalancerBackends.insert(ctx, tx, `project, name, revision, spec`, project, name, tx.Revision(), spec)
+		return err
 	})
-	if constraint(err, uniqueViolation) == "load_balancer_backends_pkey" {
-		return b, fmt.Errorf("%s: %w", loadBalancerBackendName(project, name), ErrAlreadyExists)
-	}
 	return b, projectMissing(err, project)
 }
 
 func (s *Store) GetLoadBalancerBackend(ctx context.Context, project, name string) (LoadBalancerBackend, error) {
-	return get(ctx, s.db, scanLoadBalancerBackend, loadBalancerBackendName(project, name),
-		`SELECT `+loadBalancerBackendColumns+` FROM load_balancer_backends WHERE project = $1 AND name = $2`, project, name)
+	return loadBalancerBackends.get(ctx, s.db, project, name)
 }
 
 func (s *Store) ListLoadBalancerBackends(ctx context.Context, project string) ([]LoadBalancerBackend, store.Revision, error) {
-	return list(ctx, s.db, scanLoadBalancerBackend,
-		`SELECT `+loadBalancerBackendColumns+` FROM load_balancer_backends WHERE project = $1 ORDER BY name`, project)
+	return loadBalancerBackends.list(ctx, s.db, `project = $1`, nameColumn, project)
 }
 
 // ReplaceLoadBalancerBackend 整体替换 spec。spec 不变时不写入，revision 与 generation 保持不变。
@@ -145,48 +134,22 @@ func (s *Store) ReplaceLoadBalancerBackend(ctx context.Context, project, name st
 	}
 	var b LoadBalancerBackend
 	err := s.write(ctx, func(tx *store.Tx) error {
-		current, err := lock(ctx, tx, scanLoadBalancerBackend, loadBalancerBackendName(project, name),
-			`SELECT `+loadBalancerBackendColumns+` FROM load_balancer_backends WHERE project = $1 AND name = $2`, project, name)
+		current, err := loadBalancerBackends.writable(ctx, tx, ifMatch, project, name)
 		if err != nil {
 			return err
 		}
-		if err := checkRevision(ifMatch, current.Meta.Revision); err != nil {
-			return err
-		}
-		if same, err := sameJSON(current.Spec, spec); err != nil || same {
-			b = current
-			return err
-		}
-		rows, err := tx.Query(ctx, `UPDATE load_balancer_backends SET spec = $3, revision = $4, generation = generation + 1
-			WHERE project = $1 AND name = $2 RETURNING `+loadBalancerBackendColumns, project, name, spec, tx.Revision())
-		if err != nil {
-			return err
-		}
-		if b, err = pgx.CollectExactlyOneRow(rows, scanLoadBalancerBackend); err != nil {
-			return err
-		}
-		return record(tx, KindLoadBalancerBackend, store.Modified, b.Meta.key(), b)
+		b, err = loadBalancerBackends.replaceSpec(ctx, tx, current, current.Spec, spec)
+		return err
 	})
 	return b, err
 }
 
 // DeleteLoadBalancerBackend 立即删除：LoadBalancerBackend 没有外部占用，引用它的端口随后拒绝连接。
 func (s *Store) DeleteLoadBalancerBackend(ctx context.Context, project, name string, ifMatch *store.Revision) error {
-	err := s.write(ctx, func(tx *store.Tx) error {
-		b, err := lock(ctx, tx, scanLoadBalancerBackend, loadBalancerBackendName(project, name),
-			`SELECT `+loadBalancerBackendColumns+` FROM load_balancer_backends WHERE project = $1 AND name = $2`, project, name)
-		if err != nil {
-			return err
-		}
-		if err := checkRevision(ifMatch, b.Meta.Revision); err != nil {
-			return err
-		}
-		if _, err := tx.Exec(ctx, `DELETE FROM load_balancer_backends WHERE project = $1 AND name = $2`, project, name); err != nil {
-			return err
-		}
-		return record(tx, KindLoadBalancerBackend, store.Deleted, b.Meta.key(), b)
+	return s.write(ctx, func(tx *store.Tx) error {
+		_, err := loadBalancerBackends.delete(ctx, tx, ifMatch, project, name)
+		return err
 	})
-	return err
 }
 
 // sameJSON 按持久化的编码比较 spec：与 jsonb 中存的是同一份数据。

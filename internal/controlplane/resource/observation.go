@@ -36,11 +36,11 @@ func observe(ctx context.Context, tx pgx.Tx, lbs ...*LoadBalancer) error {
 	if err != nil {
 		return err
 	}
-	rows, err := tx.Query(ctx, `SELECT `+loadBalancerHostColumns+` FROM load_balancer_hosts ORDER BY name`)
+	rows, err := tx.Query(ctx, `SELECT `+loadBalancerHosts.columns+` FROM load_balancer_hosts ORDER BY name`)
 	if err != nil {
 		return err
 	}
-	hosts, err := pgx.CollectRows(rows, scanLoadBalancerHost)
+	hosts, err := pgx.CollectRows(rows, loadBalancerHosts.scan)
 	if err != nil {
 		return err
 	}
