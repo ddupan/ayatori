@@ -24,6 +24,7 @@ import (
 	"go.ddupan.top/ayatori/internal/controlplane/app"
 	"go.ddupan.top/ayatori/internal/controlplane/authn"
 	"go.ddupan.top/ayatori/internal/controlplane/dnsplugin"
+	"go.ddupan.top/ayatori/internal/controlplane/server"
 	"go.ddupan.top/ayatori/internal/loadbalancer/domain/address"
 	"go.ddupan.top/ayatori/sdk"
 )
@@ -93,7 +94,29 @@ func envName(flag string) string {
 
 func (o *options) validate() error {
 	return errors.Join(slices.Concat(o.serving.validate(), o.database.validate(), o.authentication.validate(),
-		o.loadBalancer.validate())...)
+		o.loadBalancer.validate(), o.hostAgentsErr())...)
+}
+
+// hostAgents 是 --loadbalancer-host-agent-id 的模板，须在 --spiffe-trust-domain 中：agent 以 JWT-SVID 认证。
+func (o *options) hostAgents() (server.HostAgents, error) {
+	if o.loadBalancer.HostAgentID == "" {
+		return server.HostAgents{}, nil
+	}
+	if o.authentication.SPIFFETrustDomain == "" {
+		return server.HostAgents{}, errors.New("--loadbalancer-host-agent-id needs --spiffe-trust-domain")
+	}
+	agents, err := server.ParseHostAgents(o.loadBalancer.HostAgentID, o.authentication.SPIFFETrustDomain)
+	if err != nil {
+		return server.HostAgents{}, fmt.Errorf("--loadbalancer-host-agent-id: %w", err)
+	}
+	return agents, nil
+}
+
+func (o *options) hostAgentsErr() []error {
+	if _, err := o.hostAgents(); err != nil {
+		return []error{err}
+	}
+	return nil
 }
 
 // config 读取参数引用的文件，组装控制面。
@@ -106,8 +129,12 @@ func (o *options) config(registry prometheus.Registerer, logger *slog.Logger) (a
 	if err != nil {
 		return app.Config{}, nil, err
 	}
+	hostAgents, err := o.hostAgents()
+	if err != nil {
+		return app.Config{}, nil, err
+	}
 	config := app.Config{DSN: o.database.URL, Pool: address.Pool{Prefix: o.loadBalancer.VIPPool.Prefix},
-		Authentication: authentication, DiscoveryCA: discoveryCA, Admins: o.authorization.Admins,
+		Authentication: authentication, DiscoveryCA: discoveryCA, Admins: o.authorization.Admins, HostAgents: hostAgents,
 		AuditRetention: o.audit.Retention, Logger: logger}
 	config.Projection.Metrics = registry
 	dns, err := o.loadBalancer.dns(logger)
@@ -263,6 +290,7 @@ type loadBalancerOptions struct {
 	DNSZone         string
 	PowerDNSURL     string
 	PowerDNSKeyFile string
+	HostAgentID     string
 }
 
 func (l *loadBalancerOptions) addFlags(fs *pflag.FlagSet) {
@@ -270,6 +298,9 @@ func (l *loadBalancerOptions) addFlags(fs *pflag.FlagSet) {
 	fs.StringVar(&l.DNSZone, "loadbalancer-dns-zone", l.DNSZone, "发布 Hostname 的 zone；为空时不维护 Hostname")
 	fs.StringVar(&l.PowerDNSURL, "powerdns-url", l.PowerDNSURL, "管理 --loadbalancer-dns-zone 的 PowerDNS API")
 	fs.StringVar(&l.PowerDNSKeyFile, "powerdns-api-key-file", l.PowerDNSKeyFile, "PowerDNS 的 API key 所在的文件")
+	fs.StringVar(&l.HostAgentID, "loadbalancer-host-agent-id", l.HostAgentID,
+		"LB 主机 agent 的 SPIFFE ID 模板，{host} 是主机名，如 spiffe://ddupan.top/node/{host}/ayatori-lb-agent；"+
+			"SPIFFE ID 符合它的 agent 注册自己的主机。为空时没有主机能注册")
 }
 
 func (l *loadBalancerOptions) validate() []error {

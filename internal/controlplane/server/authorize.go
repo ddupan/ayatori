@@ -39,6 +39,8 @@ type rule struct {
 	relation  string
 	scope     func(middleware.Parameters) (resource.Scope, error)
 	filtered  bool
+	// hostAgent：调用方的 SPIFFE ID 必须是路径中主机的 agent 应有的 ID（HostAgents），不经授权引擎，管理员也不例外。
+	hostAgent bool
 	written   int
 }
 
@@ -52,6 +54,8 @@ const (
 	canReadAudit                 = "can_read_audit"
 	canManageHosts               = "can_manage_loadbalancerhosts"
 	canReport                    = "can_report"
+	// registerHost 不是授权引擎中的关系：注册按 HostAgents 判定，审计中记作这一权限。
+	registerHost = "register"
 	// granted 是对象上只来自对象级绑定的可见性（model.fga）。
 	granted = "granted"
 )
@@ -91,7 +95,7 @@ var rules = map[api.OperationName]rule{
 	api.DeleteLoadBalancerOperation:  {relation: canDelete, scope: loadBalancer, written: http.StatusAccepted},
 
 	api.ListLoadBalancerHostsOperation:            {relation: canManageHosts, scope: platform},
-	api.CreateLoadBalancerHostOperation:           {relation: canManageHosts, scope: platform, written: created},
+	api.RegisterLoadBalancerHostOperation:         {hostAgent: true, scope: loadBalancerHost, written: replaced},
 	api.GetLoadBalancerHostOperation:              {relation: canGet, scope: loadBalancerHost},
 	api.DeleteLoadBalancerHostOperation:           {relation: canDelete, scope: loadBalancerHost, written: http.StatusAccepted},
 	api.ReplaceLoadBalancerHostStatusOperation:    {relation: canReport, scope: loadBalancerHost, written: replaced},
@@ -159,12 +163,14 @@ type authorizer struct {
 	engine    Authorizer
 	resources *resource.Store
 	// admins 是始终拥有全部权限的主体（引擎中的写法），不经授权引擎：投射停住或引擎出错时仍能修复。
-	admins []string
-	logger *slog.Logger
+	admins     []string
+	hostAgents HostAgents
+	logger     *slog.Logger
 }
 
-func newAuthorizer(engine Authorizer, resources *resource.Store, admins []string, logger *slog.Logger) (*authorizer, error) {
-	a := &authorizer{engine: engine, resources: resources, logger: logger}
+func newAuthorizer(engine Authorizer, resources *resource.Store, admins []string, hostAgents HostAgents,
+	logger *slog.Logger) (*authorizer, error) {
+	a := &authorizer{engine: engine, resources: resources, hostAgents: hostAgents, logger: logger}
 	for _, s := range admins {
 		user, err := projection.Subject(s)
 		if err != nil {
@@ -201,7 +207,12 @@ func (a *authorizer) middleware(req middleware.Request, next middleware.Next) (m
 		if err != nil {
 			return middleware.Response{}, err
 		}
-		if err := a.authorize(req.Context, r.relation, scope); err != nil {
+		if r.hostAgent {
+			err = a.authorizeHostAgent(req.Context, req.Params, scope)
+		} else {
+			err = a.authorize(req.Context, r.relation, scope)
+		}
+		if err != nil {
 			a.audit(req.Context, audit, err, false)
 			return middleware.Response{}, err
 		}
@@ -241,6 +252,25 @@ func (a *authorizer) authorize(ctx context.Context, relation string, scope resou
 	}
 	if audit, ok := resource.AuditFrom(ctx); ok {
 		audit.GrantedBy, audit.Permission = grant, relation
+	}
+	return nil
+}
+
+// authorizeHostAgent 允许 SPIFFE ID 等于路径中主机的 agent 应有 ID 的调用方（agent 注册自己的主机）。
+func (a *authorizer) authorizeHostAgent(ctx context.Context, params middleware.Parameters, scope resource.Scope) error {
+	p, err := principal(ctx)
+	if err != nil {
+		return err
+	}
+	host, err := pathName(params, "name")
+	if err != nil {
+		return err
+	}
+	if want := a.hostAgents.agentOf(host); want == "" || p.APISubject() != want {
+		return a.deny(ctx, registerHost, scope.String())
+	}
+	if audit, ok := resource.AuditFrom(ctx); ok {
+		audit.GrantedBy, audit.Permission = resource.GrantedByAgentIdentity, registerHost
 	}
 	return nil
 }

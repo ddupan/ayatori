@@ -18,6 +18,7 @@ import (
 	"go.ddupan.top/ayatori/internal/controlplane/authn"
 	"go.ddupan.top/ayatori/internal/controlplane/authn/authntest"
 	"go.ddupan.top/ayatori/internal/controlplane/lb"
+	"go.ddupan.top/ayatori/internal/controlplane/server"
 	"go.ddupan.top/ayatori/internal/loadbalancer/adapter/powerdns"
 	"go.ddupan.top/ayatori/internal/loadbalancer/domain/address"
 	"go.ddupan.top/ayatori/internal/testenv"
@@ -61,10 +62,14 @@ func run(t *testing.T, dsn string, dns lb.DNS) *controlPlane {
 	}
 	users, spire := authntest.NewIssuer(t), authntest.NewSPIRE(t, "lab.example.test")
 	spire.Serve(t)
+	hostAgents, err := server.ParseHostAgents("spiffe://lab.example.test/node/{host}/ayatori-lb-agent", "lab.example.test")
+	if err != nil {
+		t.Fatal(err)
+	}
 	a, err := app.New(t.Context(), app.Config{DSN: dsn, Pool: pool, LoadBalancer: options,
 		Authentication: authn.Config{Audience: audience, Users: users.Config(), Workloads: spire.Config()},
-		Admins:         []string{"user:" + admin},
-		Logger:         slog.New(slog.DiscardHandler)})
+		Admins:         []string{"user:" + admin}, HostAgents: hostAgents,
+		Logger: slog.New(slog.DiscardHandler)})
 	if err != nil {
 		t.Fatal("app:", err)
 	}

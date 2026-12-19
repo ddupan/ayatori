@@ -27,6 +27,8 @@ type Options struct {
 	// Admins 是始终拥有全部权限的主体（API 上的写法，如 group:ayatori-admins），由部署方声明，不经授权引擎，
 	// 也不能经 API 撤销（ADR-0029「认证、授权与审计」）。
 	Admins []string
+	// HostAgents 决定哪个 agent 可以注册哪台 LB 主机；零值时谁都不能注册。
+	HostAgents HostAgents
 	// StatusResync 是 LoadBalancer watch 重新判定 status 的间隔：agent 失联只体现在心跳超时上，没有变更事件。
 	// 默认 10s。
 	StatusResync time.Duration
@@ -53,7 +55,7 @@ func New(resources *resource.Store, changes *broker.Broker, options Options) (ht
 	if options.StatusResync <= 0 {
 		options.StatusResync = 10 * time.Second
 	}
-	authorizer, err := newAuthorizer(options.Authorizer, resources, options.Admins, options.Logger)
+	authorizer, err := newAuthorizer(options.Authorizer, resources, options.Admins, options.HostAgents, options.Logger)
 	if err != nil {
 		return nil, err
 	}

@@ -157,19 +157,6 @@ func encodeCreateLoadBalancerBackendResponse(response *LoadBalancerBackend, w ht
 	return nil
 }
 
-func encodeCreateLoadBalancerHostResponse(response *LoadBalancerHost, w http.ResponseWriter, span trace.Span) error {
-	w.Header().Set("Content-Type", "application/json; charset=utf-8")
-	w.WriteHeader(201)
-
-	e := new(jx.Encoder)
-	response.Encode(e)
-	if _, err := e.WriteTo(w); err != nil {
-		return errors.Wrap(err, "write")
-	}
-
-	return nil
-}
-
 func encodeCreatePlatformRoleBindingResponse(response *RoleBinding, w http.ResponseWriter, span trace.Span) error {
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	w.WriteHeader(201)
@@ -461,6 +448,19 @@ func encodeListProjectRoleBindingsResponse(response *RoleBindingList, w http.Res
 }
 
 func encodeListProjectsResponse(response *ProjectList, w http.ResponseWriter, span trace.Span) error {
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.WriteHeader(200)
+
+	e := new(jx.Encoder)
+	response.Encode(e)
+	if _, err := e.WriteTo(w); err != nil {
+		return errors.Wrap(err, "write")
+	}
+
+	return nil
+}
+
+func encodeRegisterLoadBalancerHostResponse(response *LoadBalancerHost, w http.ResponseWriter, span trace.Span) error {
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	w.WriteHeader(200)
 

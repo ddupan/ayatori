@@ -36,7 +36,6 @@ func findAuthorization(h http.Header, prefix string) (string, bool) {
 var operationRolesBearer = map[string][]string{
 	CreateLoadBalancerOperation:               []string{},
 	CreateLoadBalancerBackendOperation:        []string{},
-	CreateLoadBalancerHostOperation:           []string{},
 	CreatePlatformRoleBindingOperation:        []string{},
 	CreateProjectOperation:                    []string{},
 	CreateProjectRoleBindingOperation:         []string{},
@@ -62,6 +61,7 @@ var operationRolesBearer = map[string][]string{
 	ListProjectAuditRecordsOperation:          []string{},
 	ListProjectRoleBindingsOperation:          []string{},
 	ListProjectsOperation:                     []string{},
+	RegisterLoadBalancerHostOperation:         []string{},
 	ReplaceLoadBalancerOperation:              []string{},
 	ReplaceLoadBalancerBackendOperation:       []string{},
 	ReplaceLoadBalancerHostStatusOperation:    []string{},

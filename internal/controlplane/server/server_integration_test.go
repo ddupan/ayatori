@@ -43,6 +43,8 @@ const (
 	audience = "ayatori-test"
 	// root 是部署方声明的管理员（server.Options.Admins），不经授权引擎。
 	root = "root"
+	// hostAgentID 是 LB 主机 agent 的 SPIFFE ID 模板（server.Options.HostAgents）。
+	hostAgentID = "spiffe://lab.example.test/node/{host}/ayatori-lb-agent"
 )
 
 func start(t *testing.T, options broker.Options, configure ...func(*server.Options)) *testServer {
@@ -77,8 +79,12 @@ func start(t *testing.T, options broker.Options, configure ...func(*server.Optio
 	}
 	wg.Go(func() { _ = authenticator.Run(ctx) })
 	authorizer := &settled{Engine: engine, projector: projector, resources: resources}
-	serverOptions := server.Options{Authenticator: authenticator, Authorizer: authorizer,
-		Projection: projector, Admins: []string{"user:" + root, "group:" + adminGroup}, Logger: slog.New(slog.DiscardHandler)}
+	hostAgents, err := server.ParseHostAgents(hostAgentID, "lab.example.test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	serverOptions := server.Options{Authenticator: authenticator, Authorizer: authorizer, Projection: projector,
+		Admins: []string{"user:" + root, "group:" + adminGroup}, HostAgents: hostAgents, Logger: slog.New(slog.DiscardHandler)}
 	for _, f := range configure {
 		f(&serverOptions)
 	}

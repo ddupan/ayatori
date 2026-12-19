@@ -116,25 +116,6 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/LoadBalancerHostList"
-    post:
-      operationId: createLoadBalancerHost
-      description: |
-        声明一台 LB 主机与它的 agent。agent 不能自行注册；一个 SPIFFE ID 只能是一台主机的 agent（409）。要求平台 admin。
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: "#/components/schemas/CreateLoadBalancerHost"
-      responses:
-        default:
-          $ref: "#/components/responses/Problem"
-        "201":
-          description: 已创建。
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/LoadBalancerHost"
   /v1/platform/loadbalancerhosts/{name}:
     parameters:
       - $ref: "#/components/parameters/Name"
@@ -208,6 +189,24 @@ paths:
           $ref: "#/components/responses/Problem"
         "204":
           description: 已记录。
+  /v1/platform/loadbalancerhosts/{name}:register:
+    parameters:
+      - $ref: "#/components/parameters/Name"
+    post:
+      operationId: registerLoadBalancerHost
+      description: |
+        agent 注册自己所在的主机，调用方即主机的 agent。只有 SPIFFE ID 等于部署方模板（--loadbalancer-host-agent-id）
+        代入该主机名的调用方可以注册，平台 admin 也不能；没有模板时谁都不能。同名主机已由调用方持有（包括删除中）时
+        原样返回，不写入；名字或 SPIFFE ID 已属于另一台主机时 409。
+      responses:
+        default:
+          $ref: "#/components/responses/Problem"
+        "200":
+          description: 已注册的主机。
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LoadBalancerHost"
   /v1/platform/loadbalancerhosts/{name}/assignments:
     parameters:
       - $ref: "#/components/parameters/Name"
@@ -810,9 +809,11 @@ components:
           type: string
           enum: [allowed, denied]
         grantedBy:
-          description: 允许的依据：部署方声明的管理员，或角色绑定。控制面自己的写入没有。
+          description: |
+            允许的依据：部署方声明的管理员、角色绑定，或调用方的 SPIFFE ID 符合部署方的模板（agent 注册自己的主机）。
+            控制面自己的写入没有。
           type: string
-          enum: [deploymentAdmin, roleBinding]
+          enum: [deploymentAdmin, roleBinding, agentIdentity]
         permission:
           description: 检查的权限，例如 can_delete。
           type: string
@@ -1325,15 +1326,6 @@ components:
             $ref: "#/components/schemas/LoadBalancerHost"
         revision:
           type: string
-    CreateLoadBalancerHost:
-      type: object
-      required: [name, spec]
-      properties:
-        name:
-          $ref: "#/components/schemas/Name"
-        spec:
-          $ref: "#/components/schemas/LoadBalancerHostSpec"
-
     HostAssignments:
       type: object
       required: [purge, items, revision]

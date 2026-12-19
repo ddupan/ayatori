@@ -200,13 +200,6 @@ type Invoker interface {
 	//
 	// POST /v1/projects/{project}/loadbalancerbackends
 	CreateLoadBalancerBackend(ctx context.Context, request *CreateLoadBalancerBackend, params CreateLoadBalancerBackendParams) (*LoadBalancerBackend, error)
-	// CreateLoadBalancerHost invokes createLoadBalancerHost operation.
-	//
-	// 声明一台 LB 主机与它的 agent。agent 不能自行注册；一个 SPIFFE ID
-	// 只能是一台主机的 agent（409）。要求平台 admin。.
-	//
-	// POST /v1/platform/loadbalancerhosts
-	CreateLoadBalancerHost(ctx context.Context, request *CreateLoadBalancerHost) (*LoadBalancerHost, error)
 	// CreatePlatformRoleBinding invokes createPlatformRoleBinding operation.
 	//
 	// 同一范围内相同的角色与主体只能绑定一次（409）。.
@@ -347,6 +340,16 @@ type Invoker interface {
 	//
 	// GET /v1/projects
 	ListProjects(ctx context.Context) (*ProjectList, error)
+	// RegisterLoadBalancerHost invokes registerLoadBalancerHost operation.
+	//
+	// Agent 注册自己所在的主机，调用方即主机的 agent。只有 SPIFFE ID
+	// 等于部署方模板（--loadbalancer-host-agent-id）
+	// 代入该主机名的调用方可以注册，平台 admin
+	// 也不能；没有模板时谁都不能。同名主机已由调用方持有（包括删除中）时
+	// 原样返回，不写入；名字或 SPIFFE ID 已属于另一台主机时 409。.
+	//
+	// POST /v1/platform/loadbalancerhosts/{name}:register
+	RegisterLoadBalancerHost(ctx context.Context, params RegisterLoadBalancerHostParams) (*LoadBalancerHost, error)
 	// ReplaceLoadBalancer invokes replaceLoadBalancer operation.
 	//
 	// Address 不可变；删除中的对象不可修改（409）。.
@@ -699,123 +702,6 @@ func (c *Client) sendCreateLoadBalancerBackend(ctx context.Context, request *Cre
 
 	stage = "DecodeResponse"
 	result, err := decodeCreateLoadBalancerBackendResponse(resp)
-	if err != nil {
-		return res, errors.Wrap(err, "decode response")
-	}
-
-	return result, nil
-}
-
-// CreateLoadBalancerHost invokes createLoadBalancerHost operation.
-//
-// 声明一台 LB 主机与它的 agent。agent 不能自行注册；一个 SPIFFE ID
-// 只能是一台主机的 agent（409）。要求平台 admin。.
-//
-// POST /v1/platform/loadbalancerhosts
-func (c *Client) CreateLoadBalancerHost(ctx context.Context, request *CreateLoadBalancerHost) (*LoadBalancerHost, error) {
-	res, err := c.sendCreateLoadBalancerHost(ctx, request)
-	return res, err
-}
-
-func (c *Client) sendCreateLoadBalancerHost(ctx context.Context, request *CreateLoadBalancerHost) (res *LoadBalancerHost, err error) {
-	otelAttrs := []attribute.KeyValue{
-		otelogen.OperationID("createLoadBalancerHost"),
-		semconv.HTTPRequestMethodKey.String("POST"),
-		semconv.URLTemplateKey.String("/v1/platform/loadbalancerhosts"),
-	}
-	otelAttrs = append(otelAttrs, c.cfg.Attributes...)
-
-	// Run stopwatch.
-	startTime := time.Now()
-	defer func() {
-		// Use floating point division here for higher precision (instead of Millisecond method).
-		elapsedDuration := time.Since(startTime)
-		c.duration.Record(ctx, float64(elapsedDuration)/float64(time.Millisecond), metric.WithAttributes(otelAttrs...))
-	}()
-
-	// Increment request counter.
-	c.requests.Add(ctx, 1, metric.WithAttributes(otelAttrs...))
-
-	// Start a span for this request.
-	ctx, span := c.cfg.Tracer.Start(ctx, CreateLoadBalancerHostOperation,
-		trace.WithAttributes(otelAttrs...),
-		clientSpanKind,
-	)
-	// Track stage for error reporting.
-	var stage string
-	defer func() {
-		if err != nil {
-			span.RecordError(err)
-			span.SetStatus(codes.Error, stage)
-			c.errors.Add(ctx, 1, metric.WithAttributes(otelAttrs...))
-		}
-		span.End()
-	}()
-
-	stage = "BuildURL"
-	u := uri.Clone(c.requestURL(ctx))
-	var pathParts [1]string
-	pathParts[0] = "/v1/platform/loadbalancerhosts"
-	uri.AddPathParts(u, pathParts[:]...)
-
-	stage = "EncodeRequest"
-	r, err := ht.NewRequest(ctx, "POST", u)
-	if err != nil {
-		return res, errors.Wrap(err, "create request")
-	}
-	if err := encodeCreateLoadBalancerHostRequest(request, r); err != nil {
-		return res, errors.Wrap(err, "encode request")
-	}
-
-	{
-		type bitset = [1]uint8
-		var satisfied bitset
-		{
-			stage = "Security:Bearer"
-			switch err := c.securityBearer(ctx, CreateLoadBalancerHostOperation, r); {
-			case err == nil: // if NO error
-				satisfied[0] |= 1 << 0
-			case errors.Is(err, ogenerrors.ErrSkipClientSecurity):
-				// Skip this security.
-			default:
-				return res, errors.Wrap(err, "security \"Bearer\"")
-			}
-		}
-
-		if ok := func() bool {
-		nextRequirement:
-			for _, requirement := range []bitset{
-				{0b00000001},
-			} {
-				for i, mask := range requirement {
-					if satisfied[i]&mask != mask {
-						continue nextRequirement
-					}
-				}
-				return true
-			}
-			return false
-		}(); !ok {
-			return res, ogenerrors.ErrSecurityRequirementIsNotSatisfied
-		}
-	}
-
-	stage = "SendRequest"
-	resp, err := c.cfg.Client.Do(r)
-	if err != nil {
-		return res, errors.Wrap(err, "do request")
-	}
-	body := resp.Body
-	defer func() {
-		// Drain the body to EOF before closing, so the underlying
-		// connection can be reused by the Transport regardless of the
-		// response status code. See https://github.com/ogen-go/ogen/issues/1670.
-		_, _ = io.Copy(io.Discard, body)
-		_ = body.Close()
-	}()
-
-	stage = "DecodeResponse"
-	result, err := decodeCreateLoadBalancerHostResponse(resp)
 	if err != nil {
 		return res, errors.Wrap(err, "decode response")
 	}
@@ -4548,6 +4434,145 @@ func (c *Client) sendListProjects(ctx context.Context) (res *ProjectList, err er
 
 	stage = "DecodeResponse"
 	result, err := decodeListProjectsResponse(resp)
+	if err != nil {
+		return res, errors.Wrap(err, "decode response")
+	}
+
+	return result, nil
+}
+
+// RegisterLoadBalancerHost invokes registerLoadBalancerHost operation.
+//
+// Agent 注册自己所在的主机，调用方即主机的 agent。只有 SPIFFE ID
+// 等于部署方模板（--loadbalancer-host-agent-id）
+// 代入该主机名的调用方可以注册，平台 admin
+// 也不能；没有模板时谁都不能。同名主机已由调用方持有（包括删除中）时
+// 原样返回，不写入；名字或 SPIFFE ID 已属于另一台主机时 409。.
+//
+// POST /v1/platform/loadbalancerhosts/{name}:register
+func (c *Client) RegisterLoadBalancerHost(ctx context.Context, params RegisterLoadBalancerHostParams) (*LoadBalancerHost, error) {
+	res, err := c.sendRegisterLoadBalancerHost(ctx, params)
+	return res, err
+}
+
+func (c *Client) sendRegisterLoadBalancerHost(ctx context.Context, params RegisterLoadBalancerHostParams) (res *LoadBalancerHost, err error) {
+	otelAttrs := []attribute.KeyValue{
+		otelogen.OperationID("registerLoadBalancerHost"),
+		semconv.HTTPRequestMethodKey.String("POST"),
+		semconv.URLTemplateKey.String("/v1/platform/loadbalancerhosts/{name}:register"),
+	}
+	otelAttrs = append(otelAttrs, c.cfg.Attributes...)
+
+	// Run stopwatch.
+	startTime := time.Now()
+	defer func() {
+		// Use floating point division here for higher precision (instead of Millisecond method).
+		elapsedDuration := time.Since(startTime)
+		c.duration.Record(ctx, float64(elapsedDuration)/float64(time.Millisecond), metric.WithAttributes(otelAttrs...))
+	}()
+
+	// Increment request counter.
+	c.requests.Add(ctx, 1, metric.WithAttributes(otelAttrs...))
+
+	// Start a span for this request.
+	ctx, span := c.cfg.Tracer.Start(ctx, RegisterLoadBalancerHostOperation,
+		trace.WithAttributes(otelAttrs...),
+		clientSpanKind,
+	)
+	// Track stage for error reporting.
+	var stage string
+	defer func() {
+		if err != nil {
+			span.RecordError(err)
+			span.SetStatus(codes.Error, stage)
+			c.errors.Add(ctx, 1, metric.WithAttributes(otelAttrs...))
+		}
+		span.End()
+	}()
+
+	stage = "BuildURL"
+	u := uri.Clone(c.requestURL(ctx))
+	var pathParts [3]string
+	pathParts[0] = "/v1/platform/loadbalancerhosts/"
+	{
+		// Encode "name" parameter.
+		e := uri.NewPathEncoder(uri.PathEncoderConfig{
+			Param:   "name",
+			Style:   uri.PathStyleSimple,
+			Explode: false,
+		})
+		if err := func() error {
+			if unwrapped := string(params.Name); true {
+				return e.EncodeValue(conv.StringToString(unwrapped))
+			}
+			return nil
+		}(); err != nil {
+			return res, errors.Wrap(err, "encode path")
+		}
+		encoded, err := e.Result()
+		if err != nil {
+			return res, errors.Wrap(err, "encode path")
+		}
+		pathParts[1] = encoded
+	}
+	pathParts[2] = ":register"
+	uri.AddPathParts(u, pathParts[:]...)
+
+	stage = "EncodeRequest"
+	r, err := ht.NewRequest(ctx, "POST", u)
+	if err != nil {
+		return res, errors.Wrap(err, "create request")
+	}
+
+	{
+		type bitset = [1]uint8
+		var satisfied bitset
+		{
+			stage = "Security:Bearer"
+			switch err := c.securityBearer(ctx, RegisterLoadBalancerHostOperation, r); {
+			case err == nil: // if NO error
+				satisfied[0] |= 1 << 0
+			case errors.Is(err, ogenerrors.ErrSkipClientSecurity):
+				// Skip this security.
+			default:
+				return res, errors.Wrap(err, "security \"Bearer\"")
+			}
+		}
+
+		if ok := func() bool {
+		nextRequirement:
+			for _, requirement := range []bitset{
+				{0b00000001},
+			} {
+				for i, mask := range requirement {
+					if satisfied[i]&mask != mask {
+						continue nextRequirement
+					}
+				}
+				return true
+			}
+			return false
+		}(); !ok {
+			return res, ogenerrors.ErrSecurityRequirementIsNotSatisfied
+		}
+	}
+
+	stage = "SendRequest"
+	resp, err := c.cfg.Client.Do(r)
+	if err != nil {
+		return res, errors.Wrap(err, "do request")
+	}
+	body := resp.Body
+	defer func() {
+		// Drain the body to EOF before closing, so the underlying
+		// connection can be reused by the Transport regardless of the
+		// response status code. See https://github.com/ogen-go/ogen/issues/1670.
+		_, _ = io.Copy(io.Discard, body)
+		_ = body.Close()
+	}()
+
+	stage = "DecodeResponse"
+	result, err := decodeRegisterLoadBalancerHostResponse(resp)
 	if err != nil {
 		return res, errors.Wrap(err, "decode response")
 	}
