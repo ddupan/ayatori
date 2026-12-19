@@ -19,6 +19,7 @@ import (
 	"github.com/prometheus/client_golang/prometheus"
 
 	"go.ddupan.top/ayatori/internal/controlplane/authz"
+	"go.ddupan.top/ayatori/internal/controlplane/loadbalancer"
 	"go.ddupan.top/ayatori/internal/controlplane/resource"
 	"go.ddupan.top/ayatori/internal/controlplane/store"
 )
@@ -264,14 +265,14 @@ func effect(e store.Event) (writes, deletes []authz.Tuple, err error) {
 	case resource.KindProject:
 		_, name, _ := resource.SplitKey(e.Key)
 		tuples = []authz.Tuple{structure(resource.ProjectScope(name))}
-	case resource.KindLoadBalancer:
+	case loadbalancer.KindLoadBalancer:
 		project, name, ok := resource.SplitKey(e.Key)
 		if !ok {
 			return nil, nil, fmt.Errorf("malformed load balancer key %q", e.Key)
 		}
 		tuples = []authz.Tuple{structure(resource.LoadBalancerScope(project, name))}
-	case resource.KindLoadBalancerHost:
-		var h resource.LoadBalancerHost
+	case loadbalancer.KindLoadBalancerHost:
+		var h loadbalancer.LoadBalancerHost
 		if err := json.Unmarshal(e.Object, &h); err != nil {
 			return nil, nil, fmt.Errorf("decode load balancer host %s: %w", e.Key, err)
 		}

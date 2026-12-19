@@ -16,6 +16,7 @@ import (
 
 	api "go.ddupan.top/ayatori/api/controlplane"
 	"go.ddupan.top/ayatori/internal/controlplane/broker"
+	"go.ddupan.top/ayatori/internal/controlplane/loadbalancer"
 	"go.ddupan.top/ayatori/internal/controlplane/resource"
 	"go.ddupan.top/ayatori/internal/controlplane/server"
 )
@@ -175,10 +176,10 @@ func TestHostAndAgentBelongToOneAnother(t *testing.T) {
 	c := start(t, broker.Options{})
 	registerHost(t, c, lb1, lb1Agent)
 	ctx := resource.ControlPlane(t.Context(), "test", "")
-	if _, err := c.resources.RegisterLoadBalancerHost(ctx, lb1, resource.LoadBalancerHostSpec{Agent: lb2Agent}); !errors.Is(err, resource.ErrAlreadyExists) {
+	if _, err := c.loadBalancers.RegisterLoadBalancerHost(ctx, lb1, loadbalancer.LoadBalancerHostSpec{Agent: lb2Agent}); !errors.Is(err, resource.ErrAlreadyExists) {
 		t.Fatalf("another agent registers %s: %v", lb1, err)
 	}
-	if _, err := c.resources.RegisterLoadBalancerHost(ctx, lb2, resource.LoadBalancerHostSpec{Agent: lb1Agent}); !errors.Is(err, resource.ErrAlreadyExists) {
+	if _, err := c.loadBalancers.RegisterLoadBalancerHost(ctx, lb2, loadbalancer.LoadBalancerHostSpec{Agent: lb1Agent}); !errors.Is(err, resource.ErrAlreadyExists) {
 		t.Fatalf("%s registers a second host: %v", lb1Agent, err)
 	}
 }

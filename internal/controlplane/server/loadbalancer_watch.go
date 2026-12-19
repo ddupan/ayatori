@@ -10,6 +10,7 @@ import (
 
 	api "go.ddupan.top/ayatori/api/controlplane"
 	"go.ddupan.top/ayatori/internal/controlplane/broker"
+	"go.ddupan.top/ayatori/internal/controlplane/loadbalancer"
 	"go.ddupan.top/ayatori/internal/controlplane/resource"
 	"go.ddupan.top/ayatori/internal/controlplane/store"
 )
@@ -35,7 +36,7 @@ func (h *handler) WatchLoadBalancers(ctx context.Context, params api.WatchLoadBa
 	if err != nil {
 		return nil, err
 	}
-	sub, err := h.changes.Subscribe(ctx, from, resource.KindLoadBalancer, resource.KindLoadBalancerBackend, resource.KindLoadBalancerHost)
+	sub, err := h.changes.Subscribe(ctx, from, loadbalancer.KindLoadBalancer, loadbalancer.KindLoadBalancerBackend, loadbalancer.KindLoadBalancerHost)
 	if err != nil {
 		return nil, err
 	}
@@ -86,9 +87,9 @@ func (w *loadBalancerWatch) next(ctx context.Context, sub *broker.Subscription) 
 	w.position = event.Revision
 	project, _, _ := resource.SplitKey(event.Key)
 	switch {
-	case event.Kind == resource.KindLoadBalancer && project == w.project:
+	case event.Kind == loadbalancer.KindLoadBalancer && project == w.project:
 		return w.changed(ctx, event)
-	case event.Kind == resource.KindLoadBalancerHost, event.Kind == resource.KindLoadBalancerBackend && project == w.project:
+	case event.Kind == loadbalancer.KindLoadBalancerHost, event.Kind == loadbalancer.KindLoadBalancerBackend && project == w.project:
 		return w.restatus(ctx)
 	}
 	return nil, nil
@@ -100,11 +101,11 @@ func (w *loadBalancerWatch) changed(ctx context.Context, event store.Event) ([]a
 	if send, err := w.visible.event(ctx, w.authorizer, w.project, name, event.Type); err != nil || !send {
 		return nil, err
 	}
-	var lb resource.LoadBalancer
+	var lb loadbalancer.LoadBalancer
 	if err := json.Unmarshal(event.Object, &lb); err != nil {
 		return nil, fmt.Errorf("decode change at revision %d: %w", event.Revision, err)
 	}
-	lb, err := w.resources.ObserveLoadBalancer(ctx, lb)
+	lb, err := w.loadBalancers.ObserveLoadBalancer(ctx, lb)
 	if err != nil {
 		return nil, err
 	}
@@ -123,7 +124,7 @@ func (w *loadBalancerWatch) changed(ctx context.Context, event store.Event) ([]a
 // 先推送它会让客户端在 ADDED 之前看到 MODIFIED。只有最后一个事件带 id，从它重连时这批事件都已送达。
 func (w *loadBalancerWatch) restatus(ctx context.Context) ([]api.LoadBalancerEvent, error) {
 	w.resync = time.Now().Add(w.statusResync)
-	lbs, _, err := w.resources.ListLoadBalancers(ctx, w.project)
+	lbs, _, err := w.loadBalancers.ListLoadBalancers(ctx, w.project)
 	if err != nil {
 		return nil, err
 	}

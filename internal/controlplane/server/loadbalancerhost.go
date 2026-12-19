@@ -4,7 +4,7 @@ import (
 	"context"
 
 	api "go.ddupan.top/ayatori/api/controlplane"
-	"go.ddupan.top/ayatori/internal/controlplane/resource"
+	"go.ddupan.top/ayatori/internal/controlplane/loadbalancer"
 )
 
 // RegisterLoadBalancerHost 以调用方为 agent 注册主机；授权已确认调用方是这台主机应有的 agent。
@@ -13,16 +13,16 @@ func (h *handler) RegisterLoadBalancerHost(ctx context.Context, params api.Regis
 	if err != nil {
 		return nil, err
 	}
-	return toLoadBalancerHostResult(h.resources.RegisterLoadBalancerHost(ctx, string(params.Name),
-		resource.LoadBalancerHostSpec{Agent: p.APISubject()}))
+	return toLoadBalancerHostResult(h.loadBalancers.RegisterLoadBalancerHost(ctx, string(params.Name),
+		loadbalancer.LoadBalancerHostSpec{Agent: p.APISubject()}))
 }
 
 func (h *handler) GetLoadBalancerHost(ctx context.Context, params api.GetLoadBalancerHostParams) (*api.LoadBalancerHost, error) {
-	return toLoadBalancerHostResult(h.resources.GetLoadBalancerHost(ctx, string(params.Name)))
+	return toLoadBalancerHostResult(h.loadBalancers.GetLoadBalancerHost(ctx, string(params.Name)))
 }
 
 func (h *handler) ListLoadBalancerHosts(ctx context.Context) (*api.LoadBalancerHostList, error) {
-	items, revision, err := h.resources.ListLoadBalancerHosts(ctx)
+	items, revision, err := h.loadBalancers.ListLoadBalancerHosts(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -30,19 +30,19 @@ func (h *handler) ListLoadBalancerHosts(ctx context.Context) (*api.LoadBalancerH
 }
 
 func (h *handler) DeleteLoadBalancerHost(ctx context.Context, params api.DeleteLoadBalancerHostParams) (*api.LoadBalancerHost, error) {
-	return toLoadBalancerHostResult(h.resources.DeleteLoadBalancerHost(ctx, string(params.Name), params.Force.Value))
+	return toLoadBalancerHostResult(h.loadBalancers.DeleteLoadBalancerHost(ctx, string(params.Name), params.Force.Value))
 }
 
 func (h *handler) ReplaceLoadBalancerHostStatus(ctx context.Context, req *api.LoadBalancerHostStatus,
 	params api.ReplaceLoadBalancerHostStatusParams) (*api.LoadBalancerHost, error) {
-	return toLoadBalancerHostResult(h.resources.UpdateLoadBalancerHostStatus(ctx, string(params.Name), fromHostStatus(*req)))
+	return toLoadBalancerHostResult(h.loadBalancers.UpdateLoadBalancerHostStatus(ctx, string(params.Name), fromHostStatus(*req)))
 }
 
 func (h *handler) HeartbeatLoadBalancerHost(ctx context.Context, params api.HeartbeatLoadBalancerHostParams) error {
-	return h.resources.HeartbeatLoadBalancerHost(ctx, string(params.Name))
+	return h.loadBalancers.HeartbeatLoadBalancerHost(ctx, string(params.Name))
 }
 
-func toLoadBalancerHostResult(host resource.LoadBalancerHost, err error) (*api.LoadBalancerHost, error) {
+func toLoadBalancerHostResult(host loadbalancer.LoadBalancerHost, err error) (*api.LoadBalancerHost, error) {
 	if err != nil {
 		return nil, err
 	}
@@ -50,42 +50,42 @@ func toLoadBalancerHostResult(host resource.LoadBalancerHost, err error) (*api.L
 	return &out, nil
 }
 
-func fromHostStatus(s api.LoadBalancerHostStatus) resource.LoadBalancerHostStatus {
-	return resource.LoadBalancerHostStatus{
+func fromHostStatus(s api.LoadBalancerHostStatus) loadbalancer.LoadBalancerHostStatus {
+	return loadbalancer.LoadBalancerHostStatus{
 		Ready:  s.Ready,
 		Reason: s.Reason.Value,
 		Purged: s.Purged.Value,
-		VIPs: mapSlice(s.Vips, func(v api.HostVIP) resource.HostVIP {
-			return resource.HostVIP{Address: v.Address, Announced: v.Announced, Reason: string(v.Reason.Value)}
+		VIPs: mapSlice(s.Vips, func(v api.HostVIP) loadbalancer.HostVIP {
+			return loadbalancer.HostVIP{Address: v.Address, Announced: v.Announced, Reason: string(v.Reason.Value)}
 		}),
-		LoadBalancers: mapSlice(s.LoadBalancers, func(lb api.HostLoadBalancer) resource.HostLoadBalancer {
-			return resource.HostLoadBalancer{Project: string(lb.Project), Name: string(lb.Name), UID: lb.UID,
+		LoadBalancers: mapSlice(s.LoadBalancers, func(lb api.HostLoadBalancer) loadbalancer.HostLoadBalancer {
+			return loadbalancer.HostLoadBalancer{Project: string(lb.Project), Name: string(lb.Name), UID: lb.UID,
 				Digest: lb.Digest.Value, Present: lb.Present, Reload: string(lb.Reload), Message: lb.Message.Value,
-				Servers: mapSlice(lb.Servers, func(s api.HostServer) resource.HostServer {
-					return resource.HostServer{Port: int32(s.Port), Address: s.Address, EndpointPort: int32(s.EndpointPort),
+				Servers: mapSlice(lb.Servers, func(s api.HostServer) loadbalancer.HostServer {
+					return loadbalancer.HostServer{Port: int32(s.Port), Address: s.Address, EndpointPort: int32(s.EndpointPort),
 						State: s.State, CheckStatus: s.CheckStatus.Value, CheckCode: s.CheckCode.Value}
 				})}
 		}),
 	}
 }
 
-func toLoadBalancerHost(h resource.LoadBalancerHost) api.LoadBalancerHost {
+func toLoadBalancerHost(h loadbalancer.LoadBalancerHost) api.LoadBalancerHost {
 	s := h.Status
 	status := api.LoadBalancerHostStatus{
 		Ready:  s.Ready,
 		Reason: optString(s.Reason),
-		Vips: mapSlice(s.VIPs, func(v resource.HostVIP) api.HostVIP {
+		Vips: mapSlice(s.VIPs, func(v loadbalancer.HostVIP) api.HostVIP {
 			out := api.HostVIP{Address: v.Address, Announced: v.Announced}
 			if v.Reason != "" {
 				out.Reason = api.NewOptHostVIPReason(api.HostVIPReason(v.Reason))
 			}
 			return out
 		}),
-		LoadBalancers: mapSlice(s.LoadBalancers, func(lb resource.HostLoadBalancer) api.HostLoadBalancer {
+		LoadBalancers: mapSlice(s.LoadBalancers, func(lb loadbalancer.HostLoadBalancer) api.HostLoadBalancer {
 			return api.HostLoadBalancer{Project: api.Name(lb.Project), Name: api.Name(lb.Name), UID: lb.UID,
 				Digest: optString(lb.Digest), Present: lb.Present, Reload: api.HostLoadBalancerReload(lb.Reload),
 				Message: optString(lb.Message),
-				Servers: mapSlice(lb.Servers, func(s resource.HostServer) api.HostServer {
+				Servers: mapSlice(lb.Servers, func(s loadbalancer.HostServer) api.HostServer {
 					out := api.HostServer{Port: api.Port(s.Port), Address: s.Address, EndpointPort: api.Port(s.EndpointPort),
 						State: s.State, CheckStatus: optString(s.CheckStatus)}
 					if s.CheckCode != 0 {

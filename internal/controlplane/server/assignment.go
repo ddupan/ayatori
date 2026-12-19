@@ -9,14 +9,15 @@ import (
 
 	api "go.ddupan.top/ayatori/api/controlplane"
 	"go.ddupan.top/ayatori/internal/controlplane/broker"
+	"go.ddupan.top/ayatori/internal/controlplane/loadbalancer"
 	"go.ddupan.top/ayatori/internal/controlplane/resource"
 	"go.ddupan.top/ayatori/internal/controlplane/store"
-	"go.ddupan.top/ayatori/internal/loadbalancer/domain/loadbalancer"
+	domain "go.ddupan.top/ayatori/internal/loadbalancer/domain/loadbalancer"
 )
 
 func (h *handler) ListLoadBalancerHostAssignments(ctx context.Context,
 	params api.ListLoadBalancerHostAssignmentsParams) (*api.HostAssignments, error) {
-	assignments, revision, err := h.resources.Assignments(ctx, string(params.Name))
+	assignments, revision, err := h.loadBalancers.Assignments(ctx, string(params.Name))
 	if err != nil {
 		return nil, err
 	}
@@ -37,13 +38,13 @@ func (h *handler) WatchLoadBalancerHostAssignments(ctx context.Context,
 	if err != nil {
 		return nil, err
 	}
-	sub, err := h.changes.Subscribe(ctx, from, resource.KindLoadBalancer, resource.KindLoadBalancerBackend, resource.KindLoadBalancerHost)
+	sub, err := h.changes.Subscribe(ctx, from, loadbalancer.KindLoadBalancer, loadbalancer.KindLoadBalancerBackend, loadbalancer.KindLoadBalancerHost)
 	if err != nil {
 		return nil, err
 	}
 	context.AfterFunc(ctx, sub.Close)
 	// 订阅之后再读主机：之间开始的删除也会在订阅中出现，purging 防止重复推送。
-	host, err := h.resources.GetLoadBalancerHost(ctx, string(params.Name))
+	host, err := h.loadBalancers.GetLoadBalancerHost(ctx, string(params.Name))
 	if err != nil {
 		sub.Close()
 		return nil, err
@@ -86,7 +87,7 @@ type assignmentWatch struct {
 }
 
 type sentAssignment struct {
-	snapshot loadbalancer.Snapshot
+	snapshot domain.Snapshot
 	removed  bool
 }
 
@@ -99,14 +100,14 @@ func (w *assignmentWatch) step(ctx context.Context, event store.Event) (events [
 	done bool, err error) {
 	project, name, _ := resource.SplitKey(event.Key)
 	switch {
-	case event.Kind == resource.KindLoadBalancerHost:
+	case event.Kind == loadbalancer.KindLoadBalancerHost:
 		if name != w.host {
 			return nil, false, nil
 		}
 		if event.Type == store.Deleted {
 			return nil, true, nil
 		}
-		var h resource.LoadBalancerHost
+		var h loadbalancer.LoadBalancerHost
 		if err := json.Unmarshal(event.Object, &h); err != nil {
 			return nil, false, fmt.Errorf("decode change at revision %d: %w", event.Revision, err)
 		}
@@ -116,8 +117,8 @@ func (w *assignmentWatch) step(ctx context.Context, event store.Event) (events [
 		return []api.WatchLoadBalancerHostAssignmentsOKEvent{w.purge(event.Revision)}, false, nil
 	case w.purging:
 		return nil, false, nil
-	case event.Kind == resource.KindLoadBalancer:
-		snapshot, ok, err := w.resources.Assignment(ctx, project, name)
+	case event.Kind == loadbalancer.KindLoadBalancer:
+		snapshot, ok, err := w.loadBalancers.Assignment(ctx, project, name)
 		if err != nil {
 			return nil, false, err
 		}
@@ -127,8 +128,8 @@ func (w *assignmentWatch) step(ctx context.Context, event store.Event) (events [
 			events, err = w.remove(ctx, events, event)
 		}
 		return withID(events, event.Revision), false, err
-	case event.Kind == resource.KindLoadBalancerBackend:
-		snapshots, err := w.resources.AssignmentsUsing(ctx, project, name)
+	case event.Kind == loadbalancer.KindLoadBalancerBackend:
+		snapshots, err := w.loadBalancers.AssignmentsUsing(ctx, project, name)
 		if err != nil {
 			return nil, false, err
 		}
@@ -149,7 +150,7 @@ func (w *assignmentWatch) purge(revision store.Revision) api.WatchLoadBalancerHo
 			Data: api.PurgeEventData{Host: api.Name(w.host)}}}
 }
 
-func (w *assignmentWatch) upsert(events []api.WatchLoadBalancerHostAssignmentsOKEvent, snapshot loadbalancer.Snapshot,
+func (w *assignmentWatch) upsert(events []api.WatchLoadBalancerHostAssignmentsOKEvent, snapshot domain.Snapshot,
 	added bool) ([]api.WatchLoadBalancerHostAssignmentsOKEvent, error) {
 	key := ownerKey(snapshot)
 	last, seen := w.sent[key]
@@ -173,11 +174,11 @@ func (w *assignmentWatch) remove(ctx context.Context, events []api.WatchLoadBala
 		return events, nil
 	}
 	if !seen {
-		var lb resource.LoadBalancer
+		var lb loadbalancer.LoadBalancer
 		if err := json.Unmarshal(event.Object, &lb); err != nil {
 			return nil, fmt.Errorf("decode change at revision %d: %w", event.Revision, err)
 		}
-		snapshot, err := w.resources.Expand(ctx, lb)
+		snapshot, err := w.loadBalancers.Expand(ctx, lb)
 		if err != nil {
 			return nil, err
 		}
@@ -205,7 +206,7 @@ func (w *assignmentWatch) send(ctx context.Context, s api.WatchLoadBalancerHostA
 }
 
 func appendAssignment(events []api.WatchLoadBalancerHostAssignmentsOKEvent, typ api.AssignmentEventEvent,
-	snapshot loadbalancer.Snapshot) ([]api.WatchLoadBalancerHostAssignmentsOKEvent, error) {
+	snapshot domain.Snapshot) ([]api.WatchLoadBalancerHostAssignmentsOKEvent, error) {
 	data, err := toAssignment(snapshot)
 	if err != nil {
 		return nil, err
@@ -224,9 +225,9 @@ func withID(events []api.WatchLoadBalancerHostAssignmentsOKEvent, revision store
 	return events
 }
 
-func ownerKey(s loadbalancer.Snapshot) string { return s.Owner.Namespace + "/" + s.Owner.Name }
+func ownerKey(s domain.Snapshot) string { return s.Owner.Namespace + "/" + s.Owner.Name }
 
-func toAssignment(s loadbalancer.Snapshot) (api.Assignment, error) {
+func toAssignment(s domain.Snapshot) (api.Assignment, error) {
 	uid, err := uuid.Parse(s.Owner.UID)
 	if err != nil {
 		return api.Assignment{}, fmt.Errorf("loadbalancer %s/%s: %w", s.Owner.Namespace, s.Owner.Name, err)
@@ -239,7 +240,7 @@ func toAssignment(s loadbalancer.Snapshot) (api.Assignment, error) {
 		Digest: s.Digest(), Ports: ports}, nil
 }
 
-func toAssignedPort(p loadbalancer.Port) api.AssignedPort {
+func toAssignedPort(p domain.Port) api.AssignedPort {
 	out := api.AssignedPort{Port: api.Port(p.Port), IdleTimeout: api.Duration(p.IdleTimeout), Backend: api.Name(p.Backend),
 		Endpoints: make([]api.Endpoint, len(p.Endpoints)), ProxyProtocol: api.AssignedPortProxyProtocolNone,
 		DrainTimeout: api.Duration(p.DrainTimeout)}

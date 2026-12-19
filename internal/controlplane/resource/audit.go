@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -67,14 +68,14 @@ func ControlPlane(ctx context.Context, operation, project string) context.Contex
 
 var errUnaudited = errors.New("write without an audit context")
 
-// write 在一个事务中执行 fn，并在同一事务中写入审计记录。没有改变任何对象的写入（如 status 未变）不记录：
+// Write 在一个事务中执行 fn，并在同一事务中写入审计记录。没有改变任何对象的写入（如 status 未变）不记录：
 // 收敛循环每次重试都会这样写。
-func (s *Store) write(ctx context.Context, fn func(*store.Tx) error) error {
+func Write(ctx context.Context, db *store.DB, fn func(*store.Tx) error) error {
 	a, ok := AuditFrom(ctx)
 	if !ok {
 		return errUnaudited
 	}
-	_, err := s.db.Write(ctx, func(tx *store.Tx) error {
+	_, err := db.Write(ctx, func(tx *store.Tx) error {
 		if err := fn(tx); err != nil {
 			return err
 		}
@@ -106,11 +107,7 @@ func insertAudit(ctx context.Context, tx pgx.Tx, a *Audit, decision Decision, st
 	touched := make([]string, 0, len(changes))
 	recorded := make([]AuditChange, 0, len(changes))
 	for _, c := range changes {
-		path, err := objectPath(c)
-		if err != nil {
-			return err
-		}
-		touched = append(touched, path)
+		touched = append(touched, objectPath(c))
 		recorded = append(recorded, AuditChange{Kind: c.Kind, Type: c.Type, Object: c.Object})
 	}
 	var changesJSON []byte
@@ -142,22 +139,10 @@ func insertAudit(ctx context.Context, tx pgx.Tx, a *Audit, decision Decision, st
 	return nil
 }
 
-// objectPath 是变更的对象在其范围内的路径，与 API 的路径相同。
-func objectPath(c store.Change) (string, error) {
-	_, name, _ := SplitKey(c.Key)
-	switch c.Kind {
-	case KindProject:
-		return "projects/" + name, nil
-	case KindLoadBalancerBackend:
-		return "loadbalancerbackends/" + name, nil
-	case KindLoadBalancer:
-		return loadBalancersPath + "/" + name, nil
-	case KindRoleBinding:
-		return "rolebindings/" + c.Key, nil
-	case KindLoadBalancerHost:
-		return loadBalancerHostsPath + "/" + name, nil
-	}
-	return "", fmt.Errorf("audit: no path for %s changes", c.Kind)
+// objectPath 是变更的对象在其范围内的路径，与 API 的路径相同：集合名是 kind 的小写复数（与 Kubernetes 由 kind
+// 得到资源名的约定相同），名称是 key 的最后一段。
+func objectPath(c store.Change) string {
+	return strings.ToLower(c.Kind) + "s/" + c.Key[strings.LastIndex(c.Key, "/")+1:]
 }
 
 // AuditRecord 是一条审计记录。Status 与 Revision 为 0 表示没有。

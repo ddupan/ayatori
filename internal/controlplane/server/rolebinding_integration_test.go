@@ -238,7 +238,7 @@ func TestRoleBindingsLiveAndDieWithTheirScope(t *testing.T) {
 		t.Fatalf("bindings of a load balancer being deleted: %v", got)
 	}
 
-	if err := c.resources.RemoveLoadBalancer(resource.ControlPlane(ctx, "removeLoadBalancer", team), team, web, lb.Metadata.UID); err != nil {
+	if err := c.loadBalancers.RemoveLoadBalancer(resource.ControlPlane(ctx, "removeLoadBalancer", team), team, web, lb.Metadata.UID); err != nil {
 		t.Fatal("remove:", err)
 	}
 	_, err = listBindings(t, c, webTarget)

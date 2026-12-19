@@ -21,6 +21,7 @@ import (
 	"go.ddupan.top/ayatori/internal/controlplane/authn/authntest"
 	"go.ddupan.top/ayatori/internal/controlplane/authz"
 	"go.ddupan.top/ayatori/internal/controlplane/broker"
+	"go.ddupan.top/ayatori/internal/controlplane/loadbalancer"
 	"go.ddupan.top/ayatori/internal/controlplane/projection"
 	"go.ddupan.top/ayatori/internal/controlplane/resource"
 	"go.ddupan.top/ayatori/internal/controlplane/server"
@@ -61,7 +62,8 @@ func start(t *testing.T, options broker.Options, configure ...func(*server.Optio
 	}
 	t.Cleanup(engine.Close)
 
-	resources := resource.New(db, pool)
+	resources := resource.New(db)
+	loadBalancers := loadbalancer.New(db, pool)
 	changes := broker.New(db, options)
 	projector := &runningProjection{db: db, resources: resources, engine: engine}
 	projector.start(t)
@@ -88,7 +90,7 @@ func start(t *testing.T, options broker.Options, configure ...func(*server.Optio
 	for _, f := range configure {
 		f(&serverOptions)
 	}
-	handler, err := server.New(resources, changes, serverOptions)
+	handler, err := server.New(resources, loadBalancers, changes, serverOptions)
 	if err != nil {
 		t.Fatal("server:", err)
 	}
@@ -99,7 +101,7 @@ func start(t *testing.T, options broker.Options, configure ...func(*server.Optio
 		srv.Close()
 	})
 
-	c := &testServer{url: srv.URL, http: srv.Client(), db: db, resources: resources, changes: changes,
+	c := &testServer{url: srv.URL, http: srv.Client(), db: db, resources: resources, loadBalancers: loadBalancers, changes: changes,
 		users: users, workloads: spire, engine: authorizer, projection: projector}
 	rootClient := c.as(t, root)
 	c.Client, c.token = rootClient.Client, rootClient.token
@@ -194,16 +196,17 @@ func (s *settled) ListObjects(ctx context.Context, p authz.Principal, typ, relat
 type testServer struct {
 	*api.Client
 	// token 是 Client 使用的 bearer token。
-	token      string
-	url        string
-	http       *http.Client
-	db         *store.DB
-	resources  *resource.Store
-	changes    *broker.Broker
-	users      *authntest.Issuer
-	workloads  *authntest.SPIRE
-	engine     *settled
-	projection *runningProjection
+	token         string
+	url           string
+	http          *http.Client
+	db            *store.DB
+	resources     *resource.Store
+	loadBalancers *loadbalancer.Operations
+	changes       *broker.Broker
+	users         *authntest.Issuer
+	workloads     *authntest.SPIRE
+	engine        *settled
+	projection    *runningProjection
 }
 
 func (c *testServer) userToken(t *testing.T, sub string, groups ...string) string {

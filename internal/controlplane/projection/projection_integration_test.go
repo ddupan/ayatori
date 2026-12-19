@@ -18,6 +18,7 @@ import (
 	"github.com/prometheus/client_golang/prometheus"
 
 	"go.ddupan.top/ayatori/internal/controlplane/authz"
+	"go.ddupan.top/ayatori/internal/controlplane/loadbalancer"
 	"go.ddupan.top/ayatori/internal/controlplane/projection"
 	"go.ddupan.top/ayatori/internal/controlplane/resource"
 	"go.ddupan.top/ayatori/internal/controlplane/store"
@@ -96,10 +97,11 @@ func (e *flakyEngine) hold() (entered <-chan struct{}, release func()) {
 }
 
 type world struct {
-	dsn       string
-	db        *store.DB
-	resources *resource.Store
-	engine    *flakyEngine
+	dsn           string
+	db            *store.DB
+	resources     *resource.Store
+	loadBalancers *loadbalancer.Operations
+	engine        *flakyEngine
 }
 
 func newWorld(t *testing.T) *world {
@@ -116,7 +118,7 @@ func newWorld(t *testing.T) *world {
 	}
 	t.Cleanup(engine.Close)
 	pool := address.Pool{Prefix: netip.MustParsePrefix("10.62.0.0/29")}
-	return &world{dsn: dsn, db: db, resources: resource.New(db, pool), engine: &flakyEngine{Engine: engine}}
+	return &world{dsn: dsn, db: db, resources: resource.New(db), loadBalancers: loadbalancer.New(db, pool), engine: &flakyEngine{Engine: engine}}
 }
 
 type running struct {
@@ -224,8 +226,8 @@ func (w *world) setUp(t *testing.T) {
 	if _, err := w.resources.CreateProject(writing(t), team); err != nil {
 		t.Fatal(err)
 	}
-	spec := resource.LoadBalancerSpec{Ports: []resource.Port{{Port: 80, Backend: web, IdleTimeout: time.Minute}}}
-	if _, err := w.resources.CreateLoadBalancer(writing(t), team, web, spec); err != nil {
+	spec := loadbalancer.LoadBalancerSpec{Ports: []loadbalancer.Port{{Port: 80, Backend: web, IdleTimeout: time.Minute}}}
+	if _, err := w.loadBalancers.CreateLoadBalancer(writing(t), team, web, spec); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -248,11 +250,11 @@ func (w *world) unbind(t *testing.T, b resource.RoleBinding) {
 
 func (w *world) removeLB(t *testing.T) {
 	t.Helper()
-	lb, err := w.resources.DeleteLoadBalancer(writing(t), team, web, nil)
+	lb, err := w.loadBalancers.DeleteLoadBalancer(writing(t), team, web, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := w.resources.RemoveLoadBalancer(writing(t), team, web, lb.Meta.UID); err != nil {
+	if err := w.loadBalancers.RemoveLoadBalancer(writing(t), team, web, lb.Meta.UID); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -452,7 +454,7 @@ var hostObject = resource.LoadBalancerHostScope("lb-1").String()
 
 func (w *world) registerHost(t *testing.T) {
 	t.Helper()
-	if _, err := w.resources.RegisterLoadBalancerHost(writing(t), "lb-1", resource.LoadBalancerHostSpec{Agent: lbAgent}); err != nil {
+	if _, err := w.loadBalancers.RegisterLoadBalancerHost(writing(t), "lb-1", loadbalancer.LoadBalancerHostSpec{Agent: lbAgent}); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -507,7 +509,7 @@ func TestHostAgentFollowsTheHost(t *testing.T) {
 		}
 	}
 
-	if _, err := w.resources.DeleteLoadBalancerHost(writing(t), "lb-1", true); err != nil {
+	if _, err := w.loadBalancers.DeleteLoadBalancerHost(writing(t), "lb-1", true); err != nil {
 		t.Fatal(err)
 	}
 	w.unbind(t, admins)

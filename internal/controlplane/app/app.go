@@ -12,6 +12,7 @@ import (
 	"go.ddupan.top/ayatori/internal/controlplane/authz"
 	"go.ddupan.top/ayatori/internal/controlplane/broker"
 	"go.ddupan.top/ayatori/internal/controlplane/lb"
+	"go.ddupan.top/ayatori/internal/controlplane/loadbalancer"
 	"go.ddupan.top/ayatori/internal/controlplane/projection"
 	"go.ddupan.top/ayatori/internal/controlplane/reconcile"
 	"go.ddupan.top/ayatori/internal/controlplane/resource"
@@ -89,7 +90,8 @@ func New(ctx context.Context, config Config) (*App, error) {
 	if config.AuditRetention == 0 {
 		config.AuditRetention = defaultAuditRetention
 	}
-	resources := resource.New(db, config.Pool)
+	resources := resource.New(db)
+	loadBalancers := loadbalancer.New(db, config.Pool)
 	a := &App{db: db, engine: engine, resources: resources, authenticator: authenticator, retention: config.AuditRetention,
 		logger: config.Logger}
 	a.changes = broker.New(db, config.Broker)
@@ -101,7 +103,7 @@ func New(ctx context.Context, config Config) (*App, error) {
 	if config.Authentication.Users != nil {
 		discovery.Issuer = config.Authentication.Users.URL
 	}
-	if a.Handler, err = server.New(resources, a.changes, server.Options{
+	if a.Handler, err = server.New(resources, loadBalancers, a.changes, server.Options{
 		Authenticator: authenticator, Authorizer: engine, Projection: a.projector, Admins: config.Admins, HostAgents: config.HostAgents,
 		Discovery: discovery, Logger: config.Logger,
 	}); err != nil {
@@ -109,7 +111,7 @@ func New(ctx context.Context, config Config) (*App, error) {
 		return nil, err
 	}
 	a.loops = []*reconcile.Loop{
-		reconcile.New(resource.KindLoadBalancer, a.changes, lb.New(resources, config.LoadBalancer), config.Reconcile),
+		reconcile.New(loadbalancer.KindLoadBalancer, a.changes, lb.New(loadBalancers, config.LoadBalancer), config.Reconcile),
 	}
 	return a, nil
 }
