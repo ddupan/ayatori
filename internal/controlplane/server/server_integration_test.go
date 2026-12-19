@@ -177,14 +177,14 @@ func (s *settled) wait(ctx context.Context) error {
 	return nil
 }
 
-func (s *settled) Check(ctx context.Context, p authz.Principal, relation, object string, structure []authz.Tuple) (bool, error) {
+func (s *settled) Check(ctx context.Context, p authn.Principal, relation, object string, structure []authz.Tuple) (bool, error) {
 	if err := s.wait(ctx); err != nil {
 		return false, err
 	}
 	return s.Engine.Check(ctx, p, relation, object, structure)
 }
 
-func (s *settled) ListObjects(ctx context.Context, p authz.Principal, typ, relation string) ([]string, error) {
+func (s *settled) ListObjects(ctx context.Context, p authn.Principal, typ, relation string) ([]string, error) {
 	if err := s.wait(ctx); err != nil {
 		return nil, err
 	}

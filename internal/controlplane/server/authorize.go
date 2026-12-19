@@ -12,6 +12,7 @@ import (
 	"github.com/ogen-go/ogen/middleware"
 
 	api "go.ddupan.top/ayatori/api/controlplane"
+	"go.ddupan.top/ayatori/internal/controlplane/authn"
 	"go.ddupan.top/ayatori/internal/controlplane/authz"
 	"go.ddupan.top/ayatori/internal/controlplane/projection"
 	"go.ddupan.top/ayatori/internal/controlplane/resource"
@@ -20,13 +21,13 @@ import (
 
 // Authenticator 验证 bearer token，返回调用方。
 type Authenticator interface {
-	Authenticate(ctx context.Context, token string) (authz.Principal, error)
+	Authenticate(ctx context.Context, token string) (authn.Principal, error)
 }
 
 // Authorizer 是授权引擎（authz.Engine）。
 type Authorizer interface {
-	Check(ctx context.Context, p authz.Principal, relation, object string, structure []authz.Tuple) (bool, error)
-	ListObjects(ctx context.Context, p authz.Principal, typ, relation string) ([]string, error)
+	Check(ctx context.Context, p authn.Principal, relation, object string, structure []authz.Tuple) (bool, error)
+	ListObjects(ctx context.Context, p authn.Principal, typ, relation string) ([]string, error)
 }
 
 var errForbidden = errors.New("permission denied")
@@ -141,10 +142,10 @@ func pathName(params middleware.Parameters, name string) (string, error) {
 
 type principalKey struct{}
 
-func principal(ctx context.Context) (authz.Principal, error) {
-	p, ok := ctx.Value(principalKey{}).(authz.Principal)
+func principal(ctx context.Context) (authn.Principal, error) {
+	p, ok := ctx.Value(principalKey{}).(authn.Principal)
 	if !ok {
-		return authz.Principal{}, errors.New("request reached authorization without a principal")
+		return authn.Principal{}, errors.New("request reached authorization without a principal")
 	}
 	return p, nil
 }
@@ -181,7 +182,7 @@ func newAuthorizer(engine Authorizer, resources *resource.Store, admins []string
 	return a, nil
 }
 
-func (a *authorizer) admin(p authz.Principal) bool {
+func (a *authorizer) admin(p authn.Principal) bool {
 	if slices.Contains(a.admins, p.Subject) {
 		return true
 	}

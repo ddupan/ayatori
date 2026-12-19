@@ -13,7 +13,7 @@ import (
 	"uuid"
 
 	api "go.ddupan.top/ayatori/api/controlplane"
-	"go.ddupan.top/ayatori/internal/controlplane/authz"
+	"go.ddupan.top/ayatori/internal/controlplane/authn"
 	"go.ddupan.top/ayatori/internal/controlplane/broker"
 	"go.ddupan.top/ayatori/internal/controlplane/projection"
 	"go.ddupan.top/ayatori/internal/controlplane/resource"
@@ -331,7 +331,7 @@ func TestRoleBindingIsActiveOnceProjected(t *testing.T) {
 	}
 	// Active 意味着已经生效：直接问授权引擎，不等投射。
 	scope := resource.ProjectScope(team)
-	if ok, err := c.engine.Engine.Check(ctx, authz.User("v"), "can_get", scope.String(), projection.Structure(scope)); err != nil || !ok {
+	if ok, err := c.engine.Engine.Check(ctx, authn.User("v"), "can_get", scope.String(), projection.Structure(scope)); err != nil || !ok {
 		t.Errorf("active binding does not grant view: %v, %v", ok, err)
 	}
 	platforms, err := c.ListPlatformRoleBindings(ctx)

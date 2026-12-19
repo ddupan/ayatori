@@ -8,7 +8,6 @@ import (
 
 	"go.ddupan.top/ayatori/internal/controlplane/authn"
 	"go.ddupan.top/ayatori/internal/controlplane/authn/authntest"
-	"go.ddupan.top/ayatori/internal/controlplane/authz"
 )
 
 const (
@@ -46,7 +45,7 @@ func run(t *testing.T, config authn.Config) *authn.Authenticator {
 }
 
 // eventually 重试到 token 被接受：bundle 由后台取得，Run 刚开始时可能还没有。
-func eventually(t *testing.T, a *authn.Authenticator, token string) (authz.Principal, error) {
+func eventually(t *testing.T, a *authn.Authenticator, token string) (authn.Principal, error) {
 	t.Helper()
 	deadline := time.Now().Add(15 * time.Second)
 	for {
@@ -63,13 +62,13 @@ func TestTokensIdentifyTheirSubject(t *testing.T) {
 	for _, tc := range []struct {
 		name  string
 		token string
-		want  authz.Principal
+		want  authn.Principal
 	}{
 		{"user with groups", users.Token(t, authntest.Claims{Subject: alice, Audience: audience, Groups: []string{"ops", "/nested/team"}}),
-			authz.User(alice, "ops", "/nested/team")},
-		{"user without groups", users.Token(t, authntest.Claims{Subject: alice, Audience: audience}), authz.User(alice)},
+			authn.User(alice, "ops", "/nested/team")},
+		{"user without groups", users.Token(t, authntest.Claims{Subject: alice, Audience: audience}), authn.User(alice)},
 		{"workload", spire.Token(t, authntest.Claims{Subject: workload, Audience: audience}),
-			authz.Principal{Subject: "workload:lab.example.test/ns/ayatori/sa/cloud-provider"}},
+			authn.Principal{Subject: "workload:lab.example.test/ns/ayatori/sa/cloud-provider"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			got, err := eventually(t, a, tc.token)

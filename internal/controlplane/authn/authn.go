@@ -27,8 +27,6 @@ import (
 	"github.com/spiffe/go-spiffe/v2/workloadapi"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
-
-	"go.ddupan.top/ayatori/internal/controlplane/authz"
 )
 
 var (
@@ -139,14 +137,14 @@ func httpClient(ca []byte) (*http.Client, error) {
 
 // Authenticate 验证 bearer token，返回调用方。iss 是 iam-login 的按人的 ID token 验证，sub 是 SPIFFE ID 的
 // 按 JWT-SVID 验证；验证之前读出的 claims 只用来选择验证方式。
-func (a *Authenticator) Authenticate(ctx context.Context, token string) (authz.Principal, error) {
+func (a *Authenticator) Authenticate(ctx context.Context, token string) (Principal, error) {
 	parsed, err := jwt.ParseSigned(token, signingAlgorithms)
 	if err != nil {
-		return authz.Principal{}, fmt.Errorf("%w: %w", ErrUnauthenticated, err)
+		return Principal{}, fmt.Errorf("%w: %w", ErrUnauthenticated, err)
 	}
 	var claims jwt.Claims
 	if err := parsed.UnsafeClaimsWithoutVerification(&claims); err != nil {
-		return authz.Principal{}, fmt.Errorf("%w: %w", ErrUnauthenticated, err)
+		return Principal{}, fmt.Errorf("%w: %w", ErrUnauthenticated, err)
 	}
 	switch {
 	case a.users != nil && claims.Issuer == a.users.url:
@@ -154,7 +152,7 @@ func (a *Authenticator) Authenticate(ctx context.Context, token string) (authz.P
 	case a.workloads != nil && strings.HasPrefix(claims.Subject, "spiffe://"):
 		return a.workloads.authenticate(token)
 	}
-	return authz.Principal{}, fmt.Errorf("%w: untrusted issuer %q", ErrUnauthenticated, claims.Issuer)
+	return Principal{}, fmt.Errorf("%w: untrusted issuer %q", ErrUnauthenticated, claims.Issuer)
 }
 
 type issuer struct {
@@ -169,18 +167,18 @@ type issuer struct {
 	retryAt  time.Time
 }
 
-func (i *issuer) authenticate(ctx context.Context, token string) (authz.Principal, error) {
+func (i *issuer) authenticate(ctx context.Context, token string) (Principal, error) {
 	verifier, err := i.verifier()
 	if err != nil {
-		return authz.Principal{}, err
+		return Principal{}, err
 	}
 	verified, err := verifier.Verify(ctx, token)
 	if err != nil {
-		return authz.Principal{}, fmt.Errorf("%w: %w", ErrUnauthenticated, err)
+		return Principal{}, fmt.Errorf("%w: %w", ErrUnauthenticated, err)
 	}
 	p, err := user(verified)
 	if err != nil {
-		return authz.Principal{}, fmt.Errorf("%w: issuer %s: %w", ErrUnauthenticated, i.url, err)
+		return Principal{}, fmt.Errorf("%w: issuer %s: %w", ErrUnauthenticated, i.url, err)
 	}
 	return p, nil
 }
@@ -204,22 +202,22 @@ func (i *issuer) verifier() (*oidc.IDTokenVerifier, error) {
 	return i.verified, nil
 }
 
-func user(t *oidc.IDToken) (authz.Principal, error) {
+func user(t *oidc.IDToken) (Principal, error) {
 	var claims struct {
 		Groups []string `json:"groups"`
 	}
 	if err := t.Claims(&claims); err != nil {
-		return authz.Principal{}, err
+		return Principal{}, err
 	}
 	if err := name(t.Subject); err != nil {
-		return authz.Principal{}, fmt.Errorf("subject: %w", err)
+		return Principal{}, fmt.Errorf("subject: %w", err)
 	}
 	for _, g := range claims.Groups {
 		if err := name(g); err != nil {
-			return authz.Principal{}, fmt.Errorf("group: %w", err)
+			return Principal{}, fmt.Errorf("group: %w", err)
 		}
 	}
-	return authz.User(t.Subject, claims.Groups...), nil
+	return User(t.Subject, claims.Groups...), nil
 }
 
 type workloads struct {
@@ -257,19 +255,19 @@ func (w *workloads) OnJWTBundlesWatchError(err error) {
 	w.logger.Warn("lost the SPIRE agent; verifying workload tokens with the last JWT bundles", "socket", w.socket, "error", err)
 }
 
-func (w *workloads) authenticate(token string) (authz.Principal, error) {
+func (w *workloads) authenticate(token string) (Principal, error) {
 	bundles := w.bundles.Load()
 	if bundles == nil {
-		return authz.Principal{}, fmt.Errorf("%w: no JWT bundles from the SPIRE agent at %s yet", ErrIssuerUnavailable, w.socket)
+		return Principal{}, fmt.Errorf("%w: no JWT bundles from the SPIRE agent at %s yet", ErrIssuerUnavailable, w.socket)
 	}
 	svid, err := jwtsvid.ParseAndValidate(token, bundles, []string{w.audience})
 	if err != nil {
-		return authz.Principal{}, fmt.Errorf("%w: %w", ErrUnauthenticated, err)
+		return Principal{}, fmt.Errorf("%w: %w", ErrUnauthenticated, err)
 	}
 	if svid.ID.TrustDomain() != w.trustDomain {
-		return authz.Principal{}, fmt.Errorf("%w: %s is not in trust domain %s", ErrUnauthenticated, svid.ID, w.trustDomain)
+		return Principal{}, fmt.Errorf("%w: %s is not in trust domain %s", ErrUnauthenticated, svid.ID, w.trustDomain)
 	}
-	return authz.Workload(svid.ID.String())
+	return Workload(svid.ID.String())
 }
 
 // name 校验 sub 与组名能作为授权引擎中的 id，与 API 上主体的格式（user:<sub>、group:<名字>）一致。
