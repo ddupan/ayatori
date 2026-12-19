@@ -26,6 +26,8 @@ type Grant string
 const (
 	GrantedByDeploymentAdmin Grant = "deploymentAdmin"
 	GrantedByRoleBinding     Grant = "roleBinding"
+	// GrantedByAgentIdentity：调用方的 SPIFFE ID 符合部署方的模板，agent 注册自己的 LB 主机。
+	GrantedByAgentIdentity Grant = "agentIdentity"
 )
 
 // ControlPlaneSubject 是控制面自己的写入（如收敛循环写 status）在审计中的主体。

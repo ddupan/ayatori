@@ -450,9 +450,9 @@ const (
 
 var hostObject = resource.LoadBalancerHostScope("lb-1").String()
 
-func (w *world) declareHost(t *testing.T) {
+func (w *world) registerHost(t *testing.T) {
 	t.Helper()
-	if _, err := w.resources.CreateLoadBalancerHost(writing(t), "lb-1", resource.LoadBalancerHostSpec{Agent: lbAgent}); err != nil {
+	if _, err := w.resources.RegisterLoadBalancerHost(writing(t), "lb-1", resource.LoadBalancerHostSpec{Agent: lbAgent}); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -473,7 +473,7 @@ func hostTuples(t *testing.T) []authz.Tuple {
 func TestHostAgentFollowsTheHost(t *testing.T) {
 	w := newWorld(t)
 	p := w.start(t, projection.Options{})
-	w.declareHost(t)
+	w.registerHost(t)
 	admins := w.bind(t, resource.PlatformScope(), "admin", "group:platform-admins")
 	w.caughtUp(t, p)
 	w.wantTuples(t, append(hostTuples(t), authz.Tuple{User: "group:platform-admins#member", Relation: grantAdmin,
@@ -520,7 +520,7 @@ func TestHostAgentIsRebuiltFromFacts(t *testing.T) {
 	w := newWorld(t)
 	first := w.start(t, projection.Options{})
 	first.stop()
-	w.declareHost(t)
+	w.registerHost(t)
 	second := w.start(t, projection.Options{Repair: 200 * time.Millisecond})
 	w.caughtUp(t, second)
 	w.wantTuples(t, hostTuples(t)...)

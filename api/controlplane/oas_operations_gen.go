@@ -8,7 +8,6 @@ type OperationName = string
 const (
 	CreateLoadBalancerOperation               OperationName = "CreateLoadBalancer"
 	CreateLoadBalancerBackendOperation        OperationName = "CreateLoadBalancerBackend"
-	CreateLoadBalancerHostOperation           OperationName = "CreateLoadBalancerHost"
 	CreatePlatformRoleBindingOperation        OperationName = "CreatePlatformRoleBinding"
 	CreateProjectOperation                    OperationName = "CreateProject"
 	CreateProjectRoleBindingOperation         OperationName = "CreateProjectRoleBinding"
@@ -35,6 +34,7 @@ const (
 	ListProjectAuditRecordsOperation          OperationName = "ListProjectAuditRecords"
 	ListProjectRoleBindingsOperation          OperationName = "ListProjectRoleBindings"
 	ListProjectsOperation                     OperationName = "ListProjects"
+	RegisterLoadBalancerHostOperation         OperationName = "RegisterLoadBalancerHost"
 	ReplaceLoadBalancerOperation              OperationName = "ReplaceLoadBalancer"
 	ReplaceLoadBalancerBackendOperation       OperationName = "ReplaceLoadBalancerBackend"
 	ReplaceLoadBalancerHostStatusOperation    OperationName = "ReplaceLoadBalancerHostStatus"

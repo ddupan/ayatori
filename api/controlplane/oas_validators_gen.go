@@ -341,6 +341,8 @@ func (s AuditRecordGrantedBy) Validate() error {
 		return nil
 	case "roleBinding":
 		return nil
+	case "agentIdentity":
+		return nil
 	default:
 		return errors.Errorf("invalid value: %v", s)
 	}
@@ -444,40 +446,6 @@ func (s *CreateLoadBalancer) Validate() error {
 }
 
 func (s *CreateLoadBalancerBackend) Validate() error {
-	if s == nil {
-		return validate.ErrNilPointer
-	}
-
-	var failures []validate.FieldError
-	if err := func() error {
-		if err := s.Name.Validate(); err != nil {
-			return err
-		}
-		return nil
-	}(); err != nil {
-		failures = append(failures, validate.FieldError{
-			Name:  "name",
-			Error: err,
-		})
-	}
-	if err := func() error {
-		if err := s.Spec.Validate(); err != nil {
-			return err
-		}
-		return nil
-	}(); err != nil {
-		failures = append(failures, validate.FieldError{
-			Name:  "spec",
-			Error: err,
-		})
-	}
-	if len(failures) > 0 {
-		return &validate.Error{Fields: failures}
-	}
-	return nil
-}
-
-func (s *CreateLoadBalancerHost) Validate() error {
 	if s == nil {
 		return validate.ErrNilPointer
 	}

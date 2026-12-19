@@ -211,7 +211,7 @@ func TestAssignmentsExpandBackendsOfEveryProject(t *testing.T) {
 	c := start(t, broker.Options{})
 	mustCreateProject(t, c, team)
 	mustCreateProject(t, c, other)
-	declareHost(t, c, lb1, lb1Agent)
+	registerHost(t, c, lb1, lb1Agent)
 	mustCreateBackend(t, c, team, web, servedSpec())
 	lb := mustCreateLB(t, c, team, web, "")
 	// other 项目中没有名为 web 的 LoadBalancerBackend：端口拒绝连接。
@@ -240,8 +240,8 @@ func TestDigestFollowsTheDesiredConfig(t *testing.T) {
 	c := start(t, broker.Options{})
 	mustCreateProject(t, c, team)
 	mustCreateProject(t, c, other)
-	declareHost(t, c, lb1, lb1Agent)
-	declareHost(t, c, lb2, lb2Agent)
+	registerHost(t, c, lb1, lb1Agent)
+	registerHost(t, c, lb2, lb2Agent)
 	mustCreateBackend(t, c, team, web, servedSpec())
 	mustCreateLB(t, c, team, web, "")
 	mustCreateLB(t, c, other, web, "")
@@ -275,8 +275,8 @@ func TestOnlyTheHostsAgentAndPlatformAdminsReadAssignments(t *testing.T) {
 	c := start(t, broker.Options{})
 	ctx := t.Context()
 	mustCreateProject(t, c, team)
-	declareHost(t, c, lb1, lb1Agent)
-	declareHost(t, c, lb2, lb2Agent)
+	registerHost(t, c, lb1, lb1Agent)
+	registerHost(t, c, lb2, lb2Agent)
 	grant(t, c, "", adminRole, "user:ed")
 	if _, err := c.CreatePlatformRoleBinding(ctx, &api.CreatePlatformRoleBinding{Role: adminRole, Subject: platformAdmin}); err != nil {
 		t.Fatal(err)
@@ -314,7 +314,7 @@ func TestOnlyTheHostsAgentAndPlatformAdminsReadAssignments(t *testing.T) {
 func TestWatchFollowsLoadBalancersAndTheirBackends(t *testing.T) {
 	c := start(t, broker.Options{})
 	mustCreateProject(t, c, team)
-	declareHost(t, c, lb1, lb1Agent)
+	registerHost(t, c, lb1, lb1Agent)
 	mustCreateBackend(t, c, team, web, backendSpec(endpointIP))
 	mustCreateLB(t, c, team, web, "")
 	agent := c.asWorkload(t, lb1Agent)
@@ -378,7 +378,7 @@ func TestWatchFollowsLoadBalancersAndTheirBackends(t *testing.T) {
 func TestHostDeletionPurgesAndEndsTheWatch(t *testing.T) {
 	c := start(t, broker.Options{})
 	mustCreateProject(t, c, team)
-	declareHost(t, c, lb1, lb1Agent)
+	registerHost(t, c, lb1, lb1Agent)
 	mustCreateLB(t, c, team, web, "")
 	agent := c.asWorkload(t, lb1Agent)
 	s := watchAssignments(t, agent, mustAssignments(t, agent, lb1).Revision)
@@ -410,12 +410,12 @@ func TestHostDeletionPurgesAndEndsTheWatch(t *testing.T) {
 	expectEnded(t, late)
 
 	// 重新声明的主机是新的集合：旧主机的 revision 不能作为起点，否则漏掉新主机已有的分配。
-	declareHost(t, c, lb1, lb1Agent)
+	registerHost(t, c, lb1, lb1Agent)
 	_, err := startAssignments(t, c, lb1, listed.Revision)
 	wantStatus(t, err, http.StatusGone)
 	relisted := mustAssignments(t, c, lb1)
 	if relisted.Purge || len(relisted.Items) != 2 {
-		t.Fatalf("assignments of the declared host: %+v", relisted)
+		t.Fatalf("assignments of the registered host: %+v", relisted)
 	}
 	watchAssignments(t, c, relisted.Revision)
 }
@@ -424,7 +424,7 @@ func TestRevokedAdminStopsReceivingAssignments(t *testing.T) {
 	c := start(t, broker.Options{})
 	ctx := t.Context()
 	mustCreateProject(t, c, team)
-	declareHost(t, c, lb1, lb1Agent)
+	registerHost(t, c, lb1, lb1Agent)
 	binding, err := c.CreatePlatformRoleBinding(ctx, &api.CreatePlatformRoleBinding{Role: adminRole, Subject: platformAdmin})
 	if err != nil {
 		t.Fatal(err)

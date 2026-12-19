@@ -17,11 +17,11 @@ const (
 	lbAgent = "spiffe://lab.example.test/node/lb-1/ayatori-lb-agent"
 )
 
-func (c *controlPlane) declareHost(t *testing.T) {
+// registerHost 是主机的 agent 注册它。
+func (c *controlPlane) registerHost(t *testing.T) {
 	t.Helper()
-	if _, err := c.CreateLoadBalancerHost(t.Context(), &api.CreateLoadBalancerHost{Name: lbHost,
-		Spec: api.LoadBalancerHostSpec{Agent: lbAgent}}); err != nil {
-		t.Fatal("declare host:", err)
+	if _, err := c.agent.RegisterLoadBalancerHost(t.Context(), api.RegisterLoadBalancerHostParams{Name: lbHost}); err != nil {
+		t.Fatal("register host:", err)
 	}
 }
 
@@ -69,7 +69,7 @@ func (c *controlPlane) removed(t *testing.T) {
 func TestAddressIsReleasedOnlyAfterEveryHostRemovedItsConfig(t *testing.T) {
 	c := run(t, testenv.PostgreSQLDatabase(t), nil)
 	c.setUp(t)
-	c.declareHost(t)
+	c.registerHost(t)
 	lb, err := c.get(t)
 	if err != nil {
 		t.Fatal(err)
@@ -86,7 +86,7 @@ func TestAddressIsReleasedOnlyAfterEveryHostRemovedItsConfig(t *testing.T) {
 func TestUnreachableHostHoldsTheAddressUntilForceRemoved(t *testing.T) {
 	c := run(t, testenv.PostgreSQLDatabase(t), nil)
 	c.setUp(t)
-	c.declareHost(t)
+	c.registerHost(t)
 
 	c.delete(t)
 	c.holdsAddress(t, time.Second)

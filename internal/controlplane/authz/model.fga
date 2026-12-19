@@ -60,7 +60,7 @@ type loadbalancer
     define can_delete: admin
     define can_update_status: service
 
-# LB 主机属于平台，由平台 admin 声明；agent 是声明时写明的 SPIFFE ID，不经角色绑定授予。
+# LB 主机属于平台，由它的 agent 注册；agent 是注册者的 SPIFFE ID，不经角色绑定授予。
 type loadbalancerhost
   relations
     define platform: [platform]

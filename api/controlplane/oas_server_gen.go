@@ -19,13 +19,6 @@ type Handler interface {
 	//
 	// POST /v1/projects/{project}/loadbalancerbackends
 	CreateLoadBalancerBackend(ctx context.Context, req *CreateLoadBalancerBackend, params CreateLoadBalancerBackendParams) (*LoadBalancerBackend, error)
-	// CreateLoadBalancerHost implements createLoadBalancerHost operation.
-	//
-	// 声明一台 LB 主机与它的 agent。agent 不能自行注册；一个 SPIFFE ID
-	// 只能是一台主机的 agent（409）。要求平台 admin。.
-	//
-	// POST /v1/platform/loadbalancerhosts
-	CreateLoadBalancerHost(ctx context.Context, req *CreateLoadBalancerHost) (*LoadBalancerHost, error)
 	// CreatePlatformRoleBinding implements createPlatformRoleBinding operation.
 	//
 	// 同一范围内相同的角色与主体只能绑定一次（409）。.
@@ -166,6 +159,16 @@ type Handler interface {
 	//
 	// GET /v1/projects
 	ListProjects(ctx context.Context) (*ProjectList, error)
+	// RegisterLoadBalancerHost implements registerLoadBalancerHost operation.
+	//
+	// Agent 注册自己所在的主机，调用方即主机的 agent。只有 SPIFFE ID
+	// 等于部署方模板（--loadbalancer-host-agent-id）
+	// 代入该主机名的调用方可以注册，平台 admin
+	// 也不能；没有模板时谁都不能。同名主机已由调用方持有（包括删除中）时
+	// 原样返回，不写入；名字或 SPIFFE ID 已属于另一台主机时 409。.
+	//
+	// POST /v1/platform/loadbalancerhosts/{name}:register
+	RegisterLoadBalancerHost(ctx context.Context, params RegisterLoadBalancerHostParams) (*LoadBalancerHost, error)
 	// ReplaceLoadBalancer implements replaceLoadBalancer operation.
 	//
 	// Address 不可变；删除中的对象不可修改（409）。.

@@ -442,7 +442,8 @@ type AuditRecord struct {
 	// loadbalancers/web、rolebindings、projects/web。.
 	Target   string              `json:"target"`
 	Decision AuditRecordDecision `json:"decision"`
-	// 允许的依据：部署方声明的管理员，或角色绑定。控制面自己的写入没有。.
+	// 允许的依据：部署方声明的管理员、角色绑定，或调用方的 SPIFFE ID
+	// 符合部署方的模板（agent 注册自己的主机）。 控制面自己的写入没有。.
 	GrantedBy OptAuditRecordGrantedBy `json:"grantedBy"`
 	// 检查的权限，例如 can_delete。.
 	Permission OptString `json:"permission"`
@@ -615,12 +616,14 @@ func (s *AuditRecordDecision) UnmarshalText(data []byte) error {
 	}
 }
 
-// 允许的依据：部署方声明的管理员，或角色绑定。控制面自己的写入没有。.
+// 允许的依据：部署方声明的管理员、角色绑定，或调用方的 SPIFFE ID
+// 符合部署方的模板（agent 注册自己的主机）。 控制面自己的写入没有。.
 type AuditRecordGrantedBy string
 
 const (
 	AuditRecordGrantedByDeploymentAdmin AuditRecordGrantedBy = "deploymentAdmin"
 	AuditRecordGrantedByRoleBinding     AuditRecordGrantedBy = "roleBinding"
+	AuditRecordGrantedByAgentIdentity   AuditRecordGrantedBy = "agentIdentity"
 )
 
 // AllValues returns all AuditRecordGrantedBy values.
@@ -628,6 +631,7 @@ func (AuditRecordGrantedBy) AllValues() []AuditRecordGrantedBy {
 	return []AuditRecordGrantedBy{
 		AuditRecordGrantedByDeploymentAdmin,
 		AuditRecordGrantedByRoleBinding,
+		AuditRecordGrantedByAgentIdentity,
 	}
 }
 
@@ -637,6 +641,8 @@ func (s AuditRecordGrantedBy) MarshalText() ([]byte, error) {
 	case AuditRecordGrantedByDeploymentAdmin:
 		return []byte(s), nil
 	case AuditRecordGrantedByRoleBinding:
+		return []byte(s), nil
+	case AuditRecordGrantedByAgentIdentity:
 		return []byte(s), nil
 	default:
 		return nil, errors.Errorf("invalid value: %q", s)
@@ -651,6 +657,9 @@ func (s *AuditRecordGrantedBy) UnmarshalText(data []byte) error {
 		return nil
 	case AuditRecordGrantedByRoleBinding:
 		*s = AuditRecordGrantedByRoleBinding
+		return nil
+	case AuditRecordGrantedByAgentIdentity:
+		*s = AuditRecordGrantedByAgentIdentity
 		return nil
 	default:
 		return errors.Errorf("invalid value: %q", data)
@@ -774,32 +783,6 @@ func (s *CreateLoadBalancerBackend) SetName(val Name) {
 
 // SetSpec sets the value of Spec.
 func (s *CreateLoadBalancerBackend) SetSpec(val LoadBalancerBackendSpec) {
-	s.Spec = val
-}
-
-// Ref: #/components/schemas/CreateLoadBalancerHost
-type CreateLoadBalancerHost struct {
-	Name Name                 `json:"name"`
-	Spec LoadBalancerHostSpec `json:"spec"`
-}
-
-// GetName returns the value of Name.
-func (s *CreateLoadBalancerHost) GetName() Name {
-	return s.Name
-}
-
-// GetSpec returns the value of Spec.
-func (s *CreateLoadBalancerHost) GetSpec() LoadBalancerHostSpec {
-	return s.Spec
-}
-
-// SetName sets the value of Name.
-func (s *CreateLoadBalancerHost) SetName(val Name) {
-	s.Name = val
-}
-
-// SetSpec sets the value of Spec.
-func (s *CreateLoadBalancerHost) SetSpec(val LoadBalancerHostSpec) {
 	s.Spec = val
 }
 

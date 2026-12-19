@@ -266,10 +266,24 @@ Subscribe(kind, fromRevision) → 有序事件流 | ErrRevisionTooOld（客户�
 LB 主机（`/v1/platform/loadbalancerhosts`）属于平台。status 的内容与删除时由 agent 清空本机配置沿用 ADR-0022，
 以下几点不同：
 
-- 由平台 admin 声明，写明 agent 的 SPIFFE ID（维护者选择），agent 不能自行注册。spec 只有 agent，不可修改；
-  一个 SPIFFE ID 只属于一台主机。否决 ADR-0022 的 agent 自行注册：要授予每台主机创建主机对象的权限，再用准入
-  策略收窄到同名对象。
-- 权限来自声明，不是角色绑定：投射把 agent 写成主机上的 `agent` 关系（模型中的 `loadbalancerhost`）。agent
+- 由 agent 自行注册（`POST …/{name}:register`，维护者选择，2026-12-19 改定）：部署方以 `--loadbalancer-host-agent-id`
+  给出 SPIFFE ID 模板（如 `spiffe://ddupan.top/node/{host}/ayatori-lb-agent`），SPIFFE ID 等于模板代入主机名的
+  调用方可以注册这一台主机，agent 即调用方；模板以外没有谁能创建主机，平台 admin 也不能。准入是给 agent 签发
+  这个 SPIFFE ID 的 SPIRE 条目：它由平台在 git 中声明（homelab-infra），在控制面再声明一次主机只是重复同一事实
+  （ADR-0022 中「批准就是准入」的同一思路）。spec 只有 agent，不可修改；一个 SPIFFE ID 只属于一台主机。注册是
+  幂等的：同名主机已由同一 agent 持有（包括删除中）时原样返回，不写入；名字或 SPIFFE ID 已属于另一台主机时
+  409（只在模板改过后出现）。agent 启动时注册一次，成功前退避重试，之后才跟随分配（与 kubelet 注册 Node 相同）；
+  运行中主机被移除后不再注册，重启后才会。
+  - 最初的选择是由平台 admin 声明、否决自行注册，理由是 CRD 时代的代价：要授予每台主机创建主机对象的权限，
+    再用准入策略收窄到同名对象；ADR-0022 的客户端证书也无法吊销，删掉的对象会被仍在运行的 agent 重新注册。
+    native 控制面里收窄只是授权中的一条规则（名字由调用方的 SPIFFE ID 决定，不经授权引擎），JWT-SVID 短期有效、
+    删除 SPIRE 条目即收回身份，这两点不再成立；而声明要求每台主机由人经 API 操作一次，provider 与 CLI 也都要为它
+    增加资源。
+  - 退役：先删除 SPIRE 条目（agent 在 JWT-SVID 过期后失去身份），再删除主机，agent 已停时用 `force`。条目仍在时
+    删除主机，agent 清空本机配置后主机移除，agent 重启后会重新注册。
+  - 审计中注册的允许依据是 `agentIdentity`。注册后的 `agent` 关系与其他授权事实一样经投射生效，agent 随后的
+    读取在生效前得到 403，跟随分配按中断退避重试。
+- 权限来自注册，不是角色绑定：投射把 agent 写成主机上的 `agent` 关系（模型中的 `loadbalancerhost`）。agent
   读取主机、写 status 与心跳；平台 admin 读取、列出与删除，但不能代替 agent 报告。移除主机即收回 agent 的
   权限，所以退役不再要求先停 agent（ADR-0022 中删掉的对象会被仍在运行的 agent 重新注册）。
 - 在线状态：`POST …/{name}:heartbeat` 只更新最近心跳的时间，不产生 revision、变更与审计记录；`agent.connected`
@@ -359,7 +373,7 @@ PowerDNS、HAProxy 与子进程）：
 3. broker 契约：`broker` 的集成测试用与 LB 无关的类型写成，覆盖 list 后 watch 在并发写入下不漏不乱、多类按提交
    顺序、broker 重启后续传、revision 压缩或超出窗口时过期、慢订阅方被结束。换事件来源时替换其中的
    `startBroker` 复用。成立。
-4. 恢复：Agent 侧的启动早于主机声明、重启补上停机期间的增删、控制面不可达期间不清理、删除主机后清空，在
+4. 恢复：Agent 侧的启动早于控制面可用、重启补上停机期间的增删、控制面不可达期间不清理、删除主机后清空，在
    `TestAgentFollowsNativeControlPlane` 中对 native 控制面通过。主进程侧：DNS 写入生效但应答丢失
    （`TestUncertainDNSWritesConvergeOnWhatTheZoneHolds`）、写入生效后主进程在调用返回前退出
    （`TestRestartMidDNSWriteConverges`）、DNS 不可达时跨重启保持删除中（`TestDeletionWaitsForDNSAcrossRestarts`）、

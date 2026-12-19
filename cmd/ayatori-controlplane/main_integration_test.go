@@ -41,7 +41,7 @@ const (
 	audience    = "ayatori-test"
 	admin       = "alice"
 	trustDomain = "lab.example.test"
-	agent       = "spiffe://lab.example.test/lb-agent"
+	agent       = "spiffe://lab.example.test/node/lb-1/ayatori-lb-agent"
 	zone        = "lb.example.test"
 	project     = "team"
 	web         = "web"
@@ -91,6 +91,7 @@ func TestServes(t *testing.T) {
 		"--discovery-ca-file", filepath.Join(dir, "ca.crt"),
 		"--oidc-issuer-url", users.URL, "--oidc-ca-file", filepath.Join(dir, "issuer-ca.pem"),
 		"--spiffe-trust-domain", trustDomain,
+		"--loadbalancer-host-agent-id", "spiffe://lab.example.test/node/{host}/ayatori-lb-agent",
 		"--admins", "user:" + admin,
 		// 参数优先于环境变量：环境变量里的地址池不包含 vip，创建会失败。
 		"--loadbalancer-vip-pool", "10.62.0.0/24",
@@ -136,14 +137,14 @@ func TestServes(t *testing.T) {
 		t.Fatalf("zone has %v (%v) for %s, want %s", record, err, hostname, vip)
 	}
 
-	if _, err := c.CreateLoadBalancerHost(t.Context(), &api.CreateLoadBalancerHost{Name: host,
-		Spec: api.LoadBalancerHostSpec{Agent: agent}}); err != nil {
-		t.Fatal("declare host:", err)
-	}
 	agentToken := authntest.Bearer(spire.Token(t, claims(agent)))
 	agentClient, err := api.NewClient(base, agentToken, api.WithClient(client))
 	if err != nil {
 		t.Fatal(err)
+	}
+	_, err = agentClient.RegisterLoadBalancerHost(t.Context(), api.RegisterLoadBalancerHostParams{Name: host})
+	if err != nil {
+		t.Fatal("register host:", err)
 	}
 	eventually(t, "the agent's JWT-SVID is accepted", func() bool {
 		return agentClient.HeartbeatLoadBalancerHost(t.Context(), api.HeartbeatLoadBalancerHostParams{Name: host}) == nil
@@ -221,6 +222,12 @@ func TestRejectsInvalidConfig(t *testing.T) {
 			"discovery-ca-file"},
 		{"discovery CA is not a CA", append(slices.Clone(valid), "--discovery-ca-file", leaf), nil,
 			"not a CA"},
+		{"host agent ID without SPIFFE", append(slices.Clone(valid),
+			"--loadbalancer-host-agent-id", "spiffe://lab.example.test/node/{host}/a"), nil, "needs --spiffe-trust-domain"},
+		{"host agent ID in another trust domain", append(slices.Clone(valid), "--spiffe-trust-domain", "lab.example.test",
+			"--loadbalancer-host-agent-id", "spiffe://other.example.test/node/{host}/a"), nil, "trust domain"},
+		{"host is not a whole segment", append(slices.Clone(valid), "--spiffe-trust-domain", "lab.example.test",
+			"--loadbalancer-host-agent-id", "spiffe://lab.example.test/node-{host}/a"), nil, "whole path segment"},
 		{"dns without api key", append(slices.Clone(valid),
 			"--loadbalancer-dns-zone", zone, "--powerdns-url", "http://127.0.0.1:1"), nil,
 			"powerdns-api-key-file"},
