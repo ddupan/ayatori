@@ -1,5 +1,37 @@
 # Changelog
 
+## 0.6.3 (2026-12-19)
+
+<!-- Release notes generated using configuration in .github/release.yml at main -->
+
+## What's Changed
+### 依赖更新
+* chore(deps): update anthropics/claude-code-action action to v1.0.293 by @renovate[bot] in https://github.com/ddupan/ayatori/pull/57
+* chore(deps): update golang:1.27.4 docker digest to 6c84d96 by @renovate[bot] in https://github.com/ddupan/ayatori/pull/60
+* fix(deps): update module github.com/osrg/gobgp/v4 to v4.12.0 by @renovate[bot] in https://github.com/ddupan/ayatori/pull/61
+* fix(deps): update k8s.io/utils digest to 229abab by @renovate[bot] in https://github.com/ddupan/ayatori/pull/75
+* chore(deps): update anthropics/claude-code-action action to v1.0.294 by @renovate[bot] in https://github.com/ddupan/ayatori/pull/76
+* chore(deps): update anthropics/claude-code-action action to v1.0.295 by @renovate[bot] in https://github.com/ddupan/ayatori/pull/88
+* chore(deps): update anthropics/claude-code-action action to v1.0.296 by @renovate[bot] in https://github.com/ddupan/ayatori/pull/92
+* fix(deps): update module github.com/oapi-codegen/runtime to v1.10.0 by @renovate[bot] in https://github.com/ddupan/ayatori/pull/93
+* chore(deps): update go toolchain to v1.27.5 by @renovate[bot] in https://github.com/ddupan/ayatori/pull/94
+* chore(deps): update googleapis/release-please-action action to v5.0.3 by @renovate[bot] in https://github.com/ddupan/ayatori/pull/95
+* fix(deps): update kubernetes by @renovate[bot] in https://github.com/ddupan/ayatori/pull/96
+* chore(deps): update dependency golangci/golangci-lint to v2.16.0 by @renovate[bot] in https://github.com/ddupan/ayatori/pull/98
+* fix(deps): update module golang.org/x/sys to v0.51.0 by @renovate[bot] in https://github.com/ddupan/ayatori/pull/99
+* chore(deps): update anthropics/claude-code-action action to v1.0.298 by @renovate[bot] in https://github.com/ddupan/ayatori/pull/101
+* fix(deps): update module google.golang.org/grpc to v1.86.0 by @renovate[bot] in https://github.com/ddupan/ayatori/pull/97
+* fix(deps): update module golang.org/x/term to v0.49.0 by @renovate[bot] in https://github.com/ddupan/ayatori/pull/100
+* fix(deps): update module github.com/spiffe/go-spiffe/v2 to v2.11.0 by @renovate[bot] in https://github.com/ddupan/ayatori/pull/102
+* chore(deps): update googleapis/release-please-action action to v5.0.4 by @renovate[bot] in https://github.com/ddupan/ayatori/pull/113
+* chore(deps): update actions/create-github-app-token action to v3.5.0 by @renovate[bot] in https://github.com/ddupan/ayatori/pull/114
+* chore(deps): update golang:1.27.5 docker digest to 4e7a11d by @renovate[bot] in https://github.com/ddupan/ayatori/pull/115
+### 修复
+* fix(database): 实例拒绝安装扩展时在 status 写明扩展与原因 by @panxiao81 in https://github.com/ddupan/ayatori/pull/72
+
+
+**Full Changelog**: https://github.com/ddupan/ayatori/compare/v0.6.2...v0.6.3
+
 ## 0.6.2 (2026-12-03)
 
 <!-- Release notes generated using configuration in .github/release.yml at main -->
