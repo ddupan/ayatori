@@ -7,7 +7,7 @@
 - 部分修订：[ADR-0029](0029-native-control-plane.md) 的「API 与客户端」（Agent 使用生成的 OpenAPI 客户端）与
   「LB 主机与 Agent」中注册、心跳、status 报告与分配的传输及 agent 的授权方式；这些操作的语义不变。
 - 沿用：Database 模块重构的约定（2026-10-01）：不设只做转发的 application 层；只为可替换的后端定义接口，
-  接口由消费方声明。
+  接口由消费方声明。理由见「数据访问不定义接口」。
 
 ## 问题
 
@@ -68,21 +68,40 @@ ADR-0029 的纵向切片按技术层切包，边界不清：
   - `loadbalancer`：LoadBalancer、LoadBalancerBackend、LB 主机、分配、收敛循环。
   - Database、Compute 迁入时各成一个模块。
 - **平台内核**不属于任何产品：存储与变更表、broker、收敛框架、认证、子进程框架。
-- **模块内分三部分：**
+- **模块内分四部分：**
   - **领域**：纯类型与规则，包括校验、不可变字段、删除前置条件、status 判定和分配计算。不依赖 PostgreSQL、HTTP
-    或生成的 API 类型。存储只返回事实，由领域做判断。LB 继续使用 `internal/loadbalancer/domain`。
+    或生成的 API 类型。LB 继续使用 `internal/loadbalancer/domain`。
   - **操作**：模块对外的入口，每个操作在一个事务中完成授权、读写、变更记录与审计。调用方以 `Principal` 表示；
     操作需要哪个授权关系由操作自己声明，不由传输声明。watch 也是操作，给出的是已按授权过滤的领域事件流。
-    操作直接使用内核的存储，不定义 repository 接口：PostgreSQL 是记录系统，不是可替换的后端。接口只给 DNS
-    这样的后端。
+    操作读出事实交给领域判断，再经 DAO 写回，自己不写 SQL。操作之上不再设只做转发的 service 层。
+  - **DAO**：每种资源一个具体类型，放这种资源的 SQL，包括表与列、行的扫描、约束冲突到领域错误的映射。它只返回
+    事实与领域类型，不做策略判断。DAO 接受操作传入的事务，事务边界由操作决定：一个操作要在同一个事务里跨多种
+    资源读写，并写入变更记录与审计。实质上就是 repository，只是不定义接口，理由见下文「数据访问不定义接口」。
   - **传输适配**：REST（ogen 生成的 handler）与 Agent（gRPC）只做解码、调用操作、编码和错误映射，不含授权判断与
     领域逻辑。schema 层面的输入检查由各自的边界完成（ogen 按契约校验，gRPC 适配把 protobuf 解析成领域类型），
     领域不重复。
 - **通用存储**：每种资源仍是一张表，保留外键与唯一约束（VIP 唯一性靠它们保证）。生命周期由内核实现一次：锁行、
-  If-Match、删除中拒绝、spec 未变不写、generation、变更记录。每种资源只提供策略：校验、不可变字段、能否删除。
-  参照 kube-apiserver 的 generic registry（`registry.Store` 加上每种资源的 strategy）。
-- **依赖方向**：传输 → 操作 → 领域。内核不 import 任何模块，模块之间只经对方的操作交互。用 golangci-lint 的
-  depguard 规则检查，不靠约定。
+  If-Match、删除中拒绝、spec 未变不写、generation、变更记录。DAO 用它完成这些步骤，每种资源只提供策略：校验、
+  不可变字段、能否删除。参照 kube-apiserver 的 generic registry（`registry.Store` 加上每种资源的 strategy）。
+- **依赖方向**：传输 → 操作 → 领域，操作 → DAO → 内核的存储。领域不 import DAO 与存储，内核不 import 任何
+  模块，模块之间只经对方的操作交互。用 golangci-lint 的 depguard 规则检查，不靠约定。
+
+### 数据访问不定义接口
+
+操作直接使用具体的 DAO，不为它定义 repository 接口。接口常见的三个理由在这里都不成立：
+
+- **换存储。** ADR-0029 选 PostgreSQL 就是为了它的保证：写入与变更记录同一事务提交、锁行、唯一约束与外键。
+  这些是语义的一部分，接口换不掉它们，只会把它们藏起来，让调用方以为任何实现都行。真要换存储就是重写。
+- **不连数据库也能测。** 存储语义按仓库规则在真实 PostgreSQL 上测。假实现要模拟事务、锁与约束冲突，会像
+  fake client 一样与真实行为漂移。纯规则在领域里，不碰存储，本来就能直接单元测试。
+- **领域不依赖基础设施。** 这靠领域完全不调用存储来保证，不需要依赖倒置，并由 depguard 检查。
+
+再加上事务要跨多种资源共享，按聚合定义的接口还需要一层 Unit of Work 抽象，每个接口又只有一个实现，删掉后
+复杂度随之消失，只是转发。Database 模块删掉的 Resources/Record 中间层就是这种东西（2026-10-01）。
+
+接口只放在变化可能发生的地方，由消费方声明：DNS 等外部后端（已有 dnsplugin 的子进程边界）、数据面、broker
+的事件来源（ADR-0029 的 contract test 接缝）。出现第二种记录存储，或某类数据要放到 PostgreSQL 之外时，再按
+具体需要声明接口。
 
 ### Agent 协议
 
@@ -123,7 +142,7 @@ ADR-0029 的纵向切片按技术层切包，边界不清：
 native 控制面尚未发布，在 `dev/native-api` 上直接替换，不走 expand/contract。
 
 1. **结构重构**，不改行为，集成测试不改：
-   - 拆成内核、`iam`、`loadbalancer` 三部分，建立通用存储与策略；
+   - 拆成内核、`iam`、`loadbalancer` 三部分，建立通用存储与策略，SQL 移入各资源的 DAO；
    - 把授权与审计移入操作，把 watch 逻辑移出传输层；
    - 加上 depguard 规则。
 
