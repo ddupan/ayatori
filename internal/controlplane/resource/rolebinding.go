@@ -39,12 +39,12 @@ type collection struct {
 }
 
 const (
-	loadBalancers     = "loadbalancers"
-	loadBalancerHosts = "loadbalancerhosts"
+	loadBalancersPath     = "loadbalancers"
+	loadBalancerHostsPath = "loadbalancerhosts"
 )
 
 var collections = map[string]collection{
-	loadBalancers: {authzType: "loadbalancer", exists: loadBalancerExists},
+	loadBalancersPath: {authzType: "loadbalancer", exists: loadBalancerExists},
 }
 
 // Scope 是授权的范围：平台、平台中的一个对象（LB 主机）、项目或项目中的一个对象。角色绑定只授予在平台、项目
@@ -56,7 +56,9 @@ type Scope struct {
 
 func PlatformScope() Scope { return Scope{} }
 
-func LoadBalancerHostScope(name string) Scope { return Scope{target: loadBalancerHosts + "/" + name} }
+func LoadBalancerHostScope(name string) Scope {
+	return Scope{target: loadBalancerHostsPath + "/" + name}
+}
 
 func (s Scope) platform() bool { return s.project == "" && s.target == "" }
 
@@ -74,7 +76,7 @@ func ObjectScope(project, target string) (Scope, error) {
 }
 
 func LoadBalancerScope(project, name string) Scope {
-	return Scope{project: project, target: loadBalancers + "/" + name}
+	return Scope{project: project, target: loadBalancersPath + "/" + name}
 }
 
 // Parent 是包含该范围的范围：对象属于项目，项目属于平台；平台没有。
@@ -147,10 +149,10 @@ func loadBalancerExists(ctx context.Context, tx pgx.Tx, project, name string, wr
 	err := tx.QueryRow(ctx, `SELECT deletion_requested_at IS NOT NULL FROM load_balancers
 		WHERE project = $1 AND name = $2`, project, name).Scan(&deleting)
 	if err != nil {
-		return notFound(err, loadBalancerName(project, name))
+		return notFound(err, loadBalancers.describe(project, name))
 	}
 	if writing && deleting {
-		return fmt.Errorf("%s: %w", loadBalancerName(project, name), ErrDeleting)
+		return fmt.Errorf("%s: %w", loadBalancers.describe(project, name), ErrDeleting)
 	}
 	return nil
 }

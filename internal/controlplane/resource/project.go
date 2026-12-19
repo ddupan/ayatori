@@ -14,59 +14,49 @@ type Project struct {
 	Meta Meta `json:"metadata"`
 }
 
-const projectColumns = `name, uid, revision, created_at`
+func (p Project) meta() Meta { return p.Meta }
 
-func scanProject(row pgx.CollectableRow) (Project, error) {
-	var p Project
-	err := row.Scan(&p.Meta.Name, &p.Meta.UID, &p.Meta.Revision, &p.Meta.CreatedAt)
-	return p, err
+var projects = table[Project]{
+	kind: KindProject, name: "projects", columns: `name, uid, revision, created_at`, keys: byName,
+	scan: func(row pgx.CollectableRow) (Project, error) {
+		var p Project
+		err := row.Scan(&p.Meta.Name, &p.Meta.UID, &p.Meta.Revision, &p.Meta.CreatedAt)
+		return p, err
+	},
+	describe: func(key ...any) string { return fmt.Sprintf("project %q", key[0]) },
 }
 
 func (s *Store) CreateProject(ctx context.Context, name string) (Project, error) {
 	var p Project
-	err := s.write(ctx, func(tx *store.Tx) error {
-		rows, err := tx.Query(ctx, `INSERT INTO projects (name, revision) VALUES ($1, $2)
-			RETURNING `+projectColumns, name, tx.Revision())
-		if err != nil {
-			return err
-		}
-		if p, err = pgx.CollectExactlyOneRow(rows, scanProject); err != nil {
-			return err
-		}
-		return record(tx, KindProject, store.Added, p.Meta.key(), p)
+	err := s.write(ctx, func(tx *store.Tx) (err error) {
+		p, err = projects.insert(ctx, tx, `name, revision`, name, tx.Revision())
+		return err
 	})
-	if constraint(err, uniqueViolation) == "projects_pkey" {
-		return p, fmt.Errorf("project %q: %w", name, ErrAlreadyExists)
-	}
 	return p, err
 }
 
 func (s *Store) GetProject(ctx context.Context, name string) (Project, error) {
-	return get(ctx, s.db, scanProject, fmt.Sprintf("project %q", name),
-		`SELECT `+projectColumns+` FROM projects WHERE name = $1`, name)
+	return projects.get(ctx, s.db, name)
 }
 
 func (s *Store) ListProjects(ctx context.Context) ([]Project, store.Revision, error) {
-	return list(ctx, s.db, scanProject, `SELECT `+projectColumns+` FROM projects ORDER BY name`)
+	return projects.list(ctx, s.db, "", nameColumn)
 }
 
+// DeleteProject 删除项目与其范围内的角色绑定；项目中仍有资源时返回 ErrProjectNotEmpty。
 func (s *Store) DeleteProject(ctx context.Context, name string, ifMatch *store.Revision) error {
 	err := s.write(ctx, func(tx *store.Tx) error {
-		p, err := lock(ctx, tx, scanProject, fmt.Sprintf("project %q", name),
-			`SELECT `+projectColumns+` FROM projects WHERE name = $1`, name)
+		p, err := projects.lock(ctx, tx, name)
 		if err != nil {
 			return err
 		}
 		if err := checkRevision(ifMatch, p.Meta.Revision); err != nil {
 			return err
 		}
-		if _, err := tx.Exec(ctx, `DELETE FROM projects WHERE name = $1`, name); err != nil {
-			return err
-		}
 		if err := dropRoleBindings(ctx, tx, ProjectScope(name)); err != nil {
 			return err
 		}
-		return record(tx, KindProject, store.Deleted, p.Meta.key(), p)
+		return projects.remove(ctx, tx, p)
 	})
 	if constraint(err, foreignKeyViolation) != "" {
 		return fmt.Errorf("project %q: %w", name, ErrProjectNotEmpty)

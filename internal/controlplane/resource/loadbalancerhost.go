@@ -95,19 +95,21 @@ type HostAgent struct {
 	Connected bool
 }
 
-var loadBalancerHostColumns = fmt.Sprintf(`name, uid, revision, created_revision, created_at, deletion_requested_at, agent,
-	status, last_seen, coalesce(last_seen > now() - make_interval(secs => %d), false)`, int(AgentStaleAfter.Seconds()))
+func (h LoadBalancerHost) meta() Meta { return h.Meta }
 
-func scanLoadBalancerHost(row pgx.CollectableRow) (LoadBalancerHost, error) {
-	var h LoadBalancerHost
-	err := row.Scan(&h.Meta.Name, &h.Meta.UID, &h.Meta.Revision, &h.Created, &h.Meta.CreatedAt, &h.Meta.DeletionRequestedAt,
-		&h.Spec.Agent, &h.Status, &h.Agent.LastSeen, &h.Agent.Connected)
-	return h, err
+var loadBalancerHosts = table[LoadBalancerHost]{
+	kind: KindLoadBalancerHost, name: "load_balancer_hosts",
+	columns: fmt.Sprintf(`name, uid, revision, created_revision, created_at, deletion_requested_at, agent,
+	status, last_seen, coalesce(last_seen > now() - make_interval(secs => %d), false)`, int(AgentStaleAfter.Seconds())),
+	keys: byName,
+	scan: func(row pgx.CollectableRow) (LoadBalancerHost, error) {
+		var h LoadBalancerHost
+		err := row.Scan(&h.Meta.Name, &h.Meta.UID, &h.Meta.Revision, &h.Created, &h.Meta.CreatedAt, &h.Meta.DeletionRequestedAt,
+			&h.Spec.Agent, &h.Status, &h.Agent.LastSeen, &h.Agent.Connected)
+		return h, err
+	},
+	describe: func(key ...any) string { return fmt.Sprintf("loadbalancerhost %q", key[0]) },
 }
-
-func loadBalancerHostName(name string) string { return fmt.Sprintf("loadbalancerhost %q", name) }
-
-var selectLoadBalancerHost = `SELECT ` + loadBalancerHostColumns + ` FROM load_balancer_hosts WHERE name = $1`
 
 // RegisterLoadBalancerHost 注册主机，spec.Agent 是注册它的 agent。同名主机已由同一 agent 持有（包括删除中）时
 // 原样返回，不写入：agent 每次启动都注册，删除中的主机仍要由它清空本机配置。名字或 agent 已属于另一台主机时
@@ -118,73 +120,54 @@ func (s *Store) RegisterLoadBalancerHost(ctx context.Context, name string, spec 
 	}
 	var h LoadBalancerHost
 	err := s.write(ctx, func(tx *store.Tx) error {
-		current, err := lock(ctx, tx, scanLoadBalancerHost, loadBalancerHostName(name), selectLoadBalancerHost, name)
+		current, err := loadBalancerHosts.lock(ctx, tx, name)
 		switch {
 		case err == nil && current.Spec.Agent == spec.Agent:
 			h = current
 			return nil
 		case err == nil:
-			return fmt.Errorf("%s belongs to agent %s: %w", loadBalancerHostName(name), current.Spec.Agent, ErrAlreadyExists)
+			return fmt.Errorf("%s belongs to agent %s: %w", loadBalancerHosts.describe(name), current.Spec.Agent, ErrAlreadyExists)
 		case !errors.Is(err, ErrNotFound):
 			return err
 		}
-		rows, err := tx.Query(ctx, `INSERT INTO load_balancer_hosts (name, revision, created_revision, agent) VALUES ($1, $2, $2, $3)
-			RETURNING `+loadBalancerHostColumns, name, tx.Revision(), spec.Agent)
-		if err != nil {
-			return err
-		}
-		if h, err = pgx.CollectExactlyOneRow(rows, scanLoadBalancerHost); err != nil {
-			return err
-		}
-		return record(tx, KindLoadBalancerHost, store.Added, h.Meta.key(), h)
+		// 并发注册同名主机时另一个事务先提交，插入得到 ErrAlreadyExists。
+		h, err = loadBalancerHosts.insert(ctx, tx, `name, revision, created_revision, agent`,
+			name, tx.Revision(), tx.Revision(), spec.Agent)
+		return err
 	})
-	switch constraint(err, uniqueViolation) {
-	case "load_balancer_hosts_pkey":
-		// 并发注册同名主机：另一个事务先提交了。
-		return h, fmt.Errorf("%s: %w", loadBalancerHostName(name), ErrAlreadyExists)
-	case "load_balancer_hosts_agent_key":
+	if constraint(err, uniqueViolation) == "load_balancer_hosts_agent_key" {
 		return h, fmt.Errorf("agent %s already belongs to another host: %w", spec.Agent, ErrAlreadyExists)
 	}
 	return h, err
 }
 
 func (s *Store) GetLoadBalancerHost(ctx context.Context, name string) (LoadBalancerHost, error) {
-	return get(ctx, s.db, scanLoadBalancerHost, loadBalancerHostName(name), selectLoadBalancerHost, name)
+	return loadBalancerHosts.get(ctx, s.db, name)
 }
 
 func (s *Store) ListLoadBalancerHosts(ctx context.Context) ([]LoadBalancerHost, store.Revision, error) {
-	return list(ctx, s.db, scanLoadBalancerHost, `SELECT `+loadBalancerHostColumns+` FROM load_balancer_hosts ORDER BY name`)
+	return loadBalancerHosts.list(ctx, s.db, "", nameColumn)
 }
 
 // DeleteLoadBalancerHost 让主机进入删除流程，agent 报告 purged 后移除。force 时立即移除，返回移除前的最后状态。
 func (s *Store) DeleteLoadBalancerHost(ctx context.Context, name string, force bool) (LoadBalancerHost, error) {
 	var h LoadBalancerHost
 	err := s.write(ctx, func(tx *store.Tx) error {
-		current, err := lock(ctx, tx, scanLoadBalancerHost, loadBalancerHostName(name), selectLoadBalancerHost, name)
+		if !force {
+			var err error
+			h, err = loadBalancerHosts.requestDeletion(ctx, tx, nil, name)
+			return err
+		}
+		current, err := loadBalancerHosts.lock(ctx, tx, name)
 		if err != nil {
 			return err
 		}
-		switch {
-		case force:
-			if current.Meta.DeletionRequestedAt == nil {
-				now := time.Now()
-				current.Meta.DeletionRequestedAt = &now
-			}
-			h = current
-			return removeLoadBalancerHost(ctx, tx, h)
-		case current.Meta.DeletionRequestedAt != nil:
-			h = current
-			return nil
+		if current.Meta.DeletionRequestedAt == nil {
+			now := time.Now()
+			current.Meta.DeletionRequestedAt = &now
 		}
-		rows, err := tx.Query(ctx, `UPDATE load_balancer_hosts SET deletion_requested_at = now(), revision = $2
-			WHERE name = $1 RETURNING `+loadBalancerHostColumns, name, tx.Revision())
-		if err != nil {
-			return err
-		}
-		if h, err = pgx.CollectExactlyOneRow(rows, scanLoadBalancerHost); err != nil {
-			return err
-		}
-		return record(tx, KindLoadBalancerHost, store.Modified, h.Meta.key(), h)
+		h = current
+		return loadBalancerHosts.remove(ctx, tx, h)
 	})
 	return h, err
 }
@@ -197,7 +180,7 @@ func (s *Store) UpdateLoadBalancerHostStatus(ctx context.Context, name string, s
 	}
 	var h LoadBalancerHost
 	err := s.write(ctx, func(tx *store.Tx) error {
-		current, err := lock(ctx, tx, scanLoadBalancerHost, loadBalancerHostName(name), selectLoadBalancerHost, name)
+		current, err := loadBalancerHosts.lock(ctx, tx, name)
 		if err != nil {
 			return err
 		}
@@ -207,30 +190,16 @@ func (s *Store) UpdateLoadBalancerHostStatus(ctx context.Context, name string, s
 			}
 			h = current
 			h.Status = status
-			return removeLoadBalancerHost(ctx, tx, h)
+			return loadBalancerHosts.remove(ctx, tx, h)
 		}
 		if same, err := sameJSON(current.Status, status); err != nil || same {
 			h = current
 			return err
 		}
-		rows, err := tx.Query(ctx, `UPDATE load_balancer_hosts SET status = $2, revision = $3
-			WHERE name = $1 RETURNING `+loadBalancerHostColumns, name, status, tx.Revision())
-		if err != nil {
-			return err
-		}
-		if h, err = pgx.CollectExactlyOneRow(rows, scanLoadBalancerHost); err != nil {
-			return err
-		}
-		return record(tx, KindLoadBalancerHost, store.Modified, h.Meta.key(), h)
+		h, err = loadBalancerHosts.update(ctx, tx, current, `status = $1`, status)
+		return err
 	})
 	return h, err
-}
-
-func removeLoadBalancerHost(ctx context.Context, tx *store.Tx, h LoadBalancerHost) error {
-	if _, err := tx.Exec(ctx, `DELETE FROM load_balancer_hosts WHERE name = $1`, h.Meta.Name); err != nil {
-		return err
-	}
-	return record(tx, KindLoadBalancerHost, store.Deleted, h.Meta.key(), h)
 }
 
 // HeartbeatLoadBalancerHost 记录 agent 在线。不是对象的写入：没有 revision、变更与审计记录。
@@ -241,7 +210,7 @@ func (s *Store) HeartbeatLoadBalancerHost(ctx context.Context, name string) erro
 			return err
 		}
 		if tag.RowsAffected() == 0 {
-			return fmt.Errorf("%s: %w", loadBalancerHostName(name), ErrNotFound)
+			return fmt.Errorf("%s: %w", loadBalancerHosts.describe(name), ErrNotFound)
 		}
 		return nil
 	})
@@ -250,5 +219,5 @@ func (s *Store) HeartbeatLoadBalancerHost(ctx context.Context, name string) erro
 func hostExists(ctx context.Context, tx pgx.Tx, name string) error {
 	var found bool
 	err := tx.QueryRow(ctx, `SELECT true FROM load_balancer_hosts WHERE name = $1`, name).Scan(&found)
-	return notFound(err, loadBalancerHostName(name))
+	return notFound(err, loadBalancerHosts.describe(name))
 }

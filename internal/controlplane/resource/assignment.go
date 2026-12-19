@@ -26,7 +26,7 @@ func (s *Store) Assignments(ctx context.Context, host string) (HostAssignments, 
 		var deleting bool
 		err := tx.QueryRow(ctx, `SELECT deletion_requested_at IS NOT NULL FROM load_balancer_hosts WHERE name = $1`,
 			host).Scan(&deleting)
-		if err := notFound(err, loadBalancerHostName(host)); err != nil {
+		if err := notFound(err, loadBalancerHosts.describe(host)); err != nil {
 			return err
 		}
 		if deleting {
@@ -76,12 +76,12 @@ func (s *Store) Expand(ctx context.Context, lb LoadBalancer) (loadbalancer.Snaps
 
 // assigned 展开满足 where 且未在删除的 LoadBalancer，按项目与名称排序。
 func assigned(ctx context.Context, tx pgx.Tx, where string, args ...any) ([]loadbalancer.Snapshot, error) {
-	rows, err := tx.Query(ctx, `SELECT `+loadBalancerColumns+` FROM load_balancers
+	rows, err := tx.Query(ctx, `SELECT `+loadBalancers.columns+` FROM load_balancers
 		WHERE deletion_requested_at IS NULL AND (`+where+`) ORDER BY project, name`, args...)
 	if err != nil {
 		return nil, err
 	}
-	lbs, err := pgx.CollectRows(rows, scanLoadBalancer)
+	lbs, err := pgx.CollectRows(rows, loadBalancers.scan)
 	if err != nil {
 		return nil, err
 	}
@@ -102,11 +102,11 @@ func assigned(ctx context.Context, tx pgx.Tx, where string, args ...any) ([]load
 
 // projectLoadBalancerBackends 以 project/name 为 key 读出这些项目的 LoadBalancerBackend。
 func projectLoadBalancerBackends(ctx context.Context, tx pgx.Tx, projects []string) (map[string]LoadBalancerBackend, error) {
-	rows, err := tx.Query(ctx, `SELECT `+loadBalancerBackendColumns+` FROM load_balancer_backends WHERE project = ANY($1)`, projects)
+	rows, err := tx.Query(ctx, `SELECT `+loadBalancerBackends.columns+` FROM load_balancer_backends WHERE project = ANY($1)`, projects)
 	if err != nil {
 		return nil, err
 	}
-	items, err := pgx.CollectRows(rows, scanLoadBalancerBackend)
+	items, err := pgx.CollectRows(rows, loadBalancerBackends.scan)
 	backends := make(map[string]LoadBalancerBackend, len(items))
 	for _, b := range items {
 		backends[b.Meta.key()] = b

@@ -64,20 +64,20 @@ func (spec LoadBalancerSpec) validate(pool address.Pool) error {
 	return p.err()
 }
 
-const loadBalancerColumns = `project, name, uid, revision, generation, created_at, deletion_requested_at, spec, address, status`
+func (lb LoadBalancer) meta() Meta { return lb.Meta }
 
-func scanLoadBalancer(row pgx.CollectableRow) (LoadBalancer, error) {
-	var lb LoadBalancer
-	err := row.Scan(&lb.Meta.Project, &lb.Meta.Name, &lb.Meta.UID, &lb.Meta.Revision, &lb.Meta.Generation,
-		&lb.Meta.CreatedAt, &lb.Meta.DeletionRequestedAt, &lb.Spec, &lb.Address, &lb.Status)
-	return lb, err
+var loadBalancers = table[LoadBalancer]{
+	kind: KindLoadBalancer, name: "load_balancers",
+	columns: `project, name, uid, revision, generation, created_at, deletion_requested_at, spec, address, status`,
+	keys:    byProjectName,
+	scan: func(row pgx.CollectableRow) (LoadBalancer, error) {
+		var lb LoadBalancer
+		err := row.Scan(&lb.Meta.Project, &lb.Meta.Name, &lb.Meta.UID, &lb.Meta.Revision, &lb.Meta.Generation,
+			&lb.Meta.CreatedAt, &lb.Meta.DeletionRequestedAt, &lb.Spec, &lb.Address, &lb.Status)
+		return lb, err
+	},
+	describe: func(key ...any) string { return fmt.Sprintf("loadbalancer %s/%s", key...) },
 }
-
-func loadBalancerName(project, name string) string {
-	return fmt.Sprintf("loadbalancer %s/%s", project, name)
-}
-
-const selectLoadBalancer = `SELECT ` + loadBalancerColumns + ` FROM load_balancers WHERE project = $1 AND name = $2`
 
 // CreateLoadBalancer 在同一事务中分配 VIP 并创建对象。请求的地址已被占用时返回 ErrAddressInUse；
 // 自动分配时取池中第一个空闲地址，池耗尽时返回 ErrPoolExhausted。
@@ -94,23 +94,14 @@ func (s *Store) CreateLoadBalancer(ctx context.Context, project, name string, sp
 				return err
 			}
 		}
-		rows, err := tx.Query(ctx, `INSERT INTO load_balancers (project, name, revision, spec, address)
-			VALUES ($1, $2, $3, $4, $5) RETURNING `+loadBalancerColumns, project, name, tx.Revision(), spec, addr)
-		if err != nil {
-			return err
-		}
-		if lb, err = pgx.CollectExactlyOneRow(rows, scanLoadBalancer); err != nil {
-			return err
-		}
-		if err := record(tx, KindLoadBalancer, store.Added, lb.Meta.key(), lb); err != nil {
+		var err error
+		if lb, err = loadBalancers.insert(ctx, tx, `project, name, revision, spec, address`,
+			project, name, tx.Revision(), spec, addr); err != nil {
 			return err
 		}
 		return observe(ctx, tx, &lb)
 	})
-	switch constraint(err, uniqueViolation) {
-	case "load_balancers_pkey":
-		return lb, fmt.Errorf("%s: %w", loadBalancerName(project, name), ErrAlreadyExists)
-	case "load_balancers_address_key":
+	if constraint(err, uniqueViolation) == "load_balancers_address_key" {
 		return lb, fmt.Errorf("%s: %w", spec.Address, ErrAddressInUse)
 	}
 	return lb, projectMissing(err, project)
@@ -143,7 +134,7 @@ func (s *Store) GetLoadBalancer(ctx context.Context, project, name string) (Load
 		return LoadBalancer{}, err
 	}
 	if len(lbs) == 0 {
-		return LoadBalancer{}, fmt.Errorf("%s: %w", loadBalancerName(project, name), ErrNotFound)
+		return LoadBalancer{}, fmt.Errorf("%s: %w", loadBalancers.describe(project, name), ErrNotFound)
 	}
 	return lbs[0], nil
 }
@@ -158,11 +149,11 @@ func (s *Store) readLoadBalancers(ctx context.Context, where string, args ...any
 	var revision store.Revision
 	err := s.db.Read(ctx, func(tx pgx.Tx, current store.Revision) error {
 		revision = current
-		rows, err := tx.Query(ctx, `SELECT `+loadBalancerColumns+` FROM load_balancers WHERE `+where+` ORDER BY name`, args...)
+		rows, err := tx.Query(ctx, `SELECT `+loadBalancers.columns+` FROM load_balancers WHERE `+where+` ORDER BY name`, args...)
 		if err != nil {
 			return err
 		}
-		if lbs, err = pgx.CollectRows(rows, scanLoadBalancer); err != nil {
+		if lbs, err = pgx.CollectRows(rows, loadBalancers.scan); err != nil {
 			return err
 		}
 		observing := make([]*LoadBalancer, len(lbs))
@@ -182,35 +173,14 @@ func (s *Store) ReplaceLoadBalancer(ctx context.Context, project, name string, s
 	}
 	var lb LoadBalancer
 	err := s.write(ctx, func(tx *store.Tx) error {
-		current, err := lock(ctx, tx, scanLoadBalancer, loadBalancerName(project, name), selectLoadBalancer, project, name)
+		current, err := loadBalancers.writable(ctx, tx, ifMatch, project, name)
 		if err != nil {
 			return err
-		}
-		if err := checkRevision(ifMatch, current.Meta.Revision); err != nil {
-			return err
-		}
-		if current.Meta.DeletionRequestedAt != nil {
-			return fmt.Errorf("%s: %w", loadBalancerName(project, name), ErrDeleting)
 		}
 		if spec.Address != current.Spec.Address {
 			return &InvalidError{Problems: []string{"address is immutable"}}
 		}
-		if same, err := sameJSON(current.Spec, spec); err != nil || same {
-			lb = current
-			if err != nil {
-				return err
-			}
-			return observe(ctx, tx, &lb)
-		}
-		rows, err := tx.Query(ctx, `UPDATE load_balancers SET spec = $3, revision = $4, generation = generation + 1
-			WHERE project = $1 AND name = $2 RETURNING `+loadBalancerColumns, project, name, spec, tx.Revision())
-		if err != nil {
-			return err
-		}
-		if lb, err = pgx.CollectExactlyOneRow(rows, scanLoadBalancer); err != nil {
-			return err
-		}
-		if err := record(tx, KindLoadBalancer, store.Modified, lb.Meta.key(), lb); err != nil {
+		if lb, err = loadBalancers.replaceSpec(ctx, tx, current, current.Spec, spec); err != nil {
 			return err
 		}
 		return observe(ctx, tx, &lb)
@@ -223,26 +193,8 @@ func (s *Store) ReplaceLoadBalancer(ctx context.Context, project, name string, s
 func (s *Store) DeleteLoadBalancer(ctx context.Context, project, name string, ifMatch *store.Revision) (LoadBalancer, error) {
 	var lb LoadBalancer
 	err := s.write(ctx, func(tx *store.Tx) error {
-		current, err := lock(ctx, tx, scanLoadBalancer, loadBalancerName(project, name), selectLoadBalancer, project, name)
-		if err != nil {
-			return err
-		}
-		if err := checkRevision(ifMatch, current.Meta.Revision); err != nil {
-			return err
-		}
-		if current.Meta.DeletionRequestedAt != nil {
-			lb = current
-			return observe(ctx, tx, &lb)
-		}
-		rows, err := tx.Query(ctx, `UPDATE load_balancers SET deletion_requested_at = now(), revision = $3
-			WHERE project = $1 AND name = $2 RETURNING `+loadBalancerColumns, project, name, tx.Revision())
-		if err != nil {
-			return err
-		}
-		if lb, err = pgx.CollectExactlyOneRow(rows, scanLoadBalancer); err != nil {
-			return err
-		}
-		if err := record(tx, KindLoadBalancer, store.Modified, lb.Meta.key(), lb); err != nil {
+		var err error
+		if lb, err = loadBalancers.requestDeletion(ctx, tx, ifMatch, project, name); err != nil {
 			return err
 		}
 		return observe(ctx, tx, &lb)
@@ -259,8 +211,8 @@ func (s *Store) LoadBalancerKeys(ctx context.Context) ([]string, store.Revision,
 // ErrPreconditionFailed，由调用方按新对象重算。status 不变时不写入。
 func (s *Store) UpdateLoadBalancerStatus(ctx context.Context, project, name string, revision store.Revision,
 	status LoadBalancerStatus) error {
-	err := s.write(ctx, func(tx *store.Tx) error {
-		current, err := lock(ctx, tx, scanLoadBalancer, loadBalancerName(project, name), selectLoadBalancer, project, name)
+	return s.write(ctx, func(tx *store.Tx) error {
+		current, err := loadBalancers.lock(ctx, tx, project, name)
 		if err != nil {
 			return err
 		}
@@ -270,25 +222,16 @@ func (s *Store) UpdateLoadBalancerStatus(ctx context.Context, project, name stri
 		if current.Status == status {
 			return nil
 		}
-		rows, err := tx.Query(ctx, `UPDATE load_balancers SET status = $3, revision = $4
-			WHERE project = $1 AND name = $2 RETURNING `+loadBalancerColumns, project, name, status, tx.Revision())
-		if err != nil {
-			return err
-		}
-		lb, err := pgx.CollectExactlyOneRow(rows, scanLoadBalancer)
-		if err != nil {
-			return err
-		}
-		return record(tx, KindLoadBalancer, store.Modified, lb.Meta.key(), lb)
+		_, err = loadBalancers.update(ctx, tx, current, `status = $1`, status)
+		return err
 	})
-	return err
 }
 
 // RemoveLoadBalancer 在清理完成后删除对象，VIP 随之释放。只删除 uid 相同且在删除流程中的对象：
 // 同名重建的新对象不受影响。对象已不存在时什么也不做。
 func (s *Store) RemoveLoadBalancer(ctx context.Context, project, name string, uid uuid.UUID) error {
-	err := s.write(ctx, func(tx *store.Tx) error {
-		current, err := lock(ctx, tx, scanLoadBalancer, loadBalancerName(project, name), selectLoadBalancer, project, name)
+	return s.write(ctx, func(tx *store.Tx) error {
+		current, err := loadBalancers.lock(ctx, tx, project, name)
 		if errors.Is(err, ErrNotFound) {
 			return nil
 		}
@@ -299,15 +242,11 @@ func (s *Store) RemoveLoadBalancer(ctx context.Context, project, name string, ui
 			return nil
 		}
 		if current.Meta.DeletionRequestedAt == nil {
-			return fmt.Errorf("%s: removal requested before deletion", loadBalancerName(project, name))
-		}
-		if _, err := tx.Exec(ctx, `DELETE FROM load_balancers WHERE project = $1 AND name = $2`, project, name); err != nil {
-			return err
+			return fmt.Errorf("%s: removal requested before deletion", loadBalancers.describe(project, name))
 		}
 		if err := dropRoleBindings(ctx, tx, LoadBalancerScope(project, name)); err != nil {
 			return err
 		}
-		return record(tx, KindLoadBalancer, store.Deleted, current.Meta.key(), current)
+		return loadBalancers.remove(ctx, tx, current)
 	})
-	return err
 }
