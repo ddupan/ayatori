@@ -1,0 +1,13 @@
+apiVersion: backstage.io/v1alpha1
+kind: Component
+metadata:
+  name: ayatori
+  description: The internal infrastructure control plane of the ddupan.top homelab
+spec:
+  type: service
+  owner: user:default/panxiao81
+  lifecycle: production
+  system: platform
+  dependsOn:
+    - resource:shared-postgresql
+    - component:openbao
