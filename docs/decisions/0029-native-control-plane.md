@@ -11,6 +11,7 @@
   中 kubeconfig 与 `kube-public/ayatori-login` 发现的部分。
 - 需复审：[ADR-0011](0011-bucket-managed-by-ci-terraform.md)（其理由之一是授权需要单独建模，见「结果」）。
 - 保持：[ADR-0006](0006-demand-driven-resource-scope.md) 的需求驱动原则。
+- 部分修订于：[ADR-0030](0030-control-plane-modules-and-agent-protocol.md)（控制面的模块划分；节点 Agent 协议改用 gRPC）。
 
 ## 问题
 
