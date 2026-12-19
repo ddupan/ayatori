@@ -12,13 +12,13 @@ import (
 	"github.com/ogen-go/ogen/middleware"
 
 	api "go.ddupan.top/ayatori/api/controlplane"
-	"go.ddupan.top/ayatori/internal/controlplane/authz"
+	"go.ddupan.top/ayatori/internal/controlplane/authn"
 	"go.ddupan.top/ayatori/internal/controlplane/resource"
 )
 
 // newAudit 是请求在审计中的身份与意图。记录属于请求对象所在的范围：项目本身在平台中，项目里的对象在项目中。
 // target 是范围内的路径；创建时请求体中的名称补在集合之后。written 是写入成功时的 HTTP 状态码，读取为 0。
-func newAudit(req middleware.Request, p authz.Principal, written int) *resource.Audit {
+func newAudit(req middleware.Request, p authn.Principal, written int) *resource.Audit {
 	path := strings.TrimPrefix(req.Raw.URL.Path, "/v1/")
 	// 自定义方法（如 loadbalancers:watch）作用于集合；名称不含 ':'。
 	path, _, _ = strings.Cut(path, ":")

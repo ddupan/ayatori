@@ -8,6 +8,7 @@ import (
 	"slices"
 	"time"
 
+	"go.ddupan.top/ayatori/internal/controlplane/authn"
 	"go.ddupan.top/ayatori/internal/controlplane/authz"
 )
 
@@ -116,20 +117,20 @@ func generate(seed uint64, s size) *world {
 }
 
 func workloadSubject(id string) string {
-	p, err := authz.Workload(id)
+	p, err := authn.Workload(id)
 	if err != nil {
 		panic(err)
 	}
 	return p.Subject
 }
 
-func (w *world) principals() []authz.Principal {
-	out := make([]authz.Principal, 0, len(w.users)+len(w.workloads))
+func (w *world) principals() []authn.Principal {
+	out := make([]authn.Principal, 0, len(w.users)+len(w.workloads))
 	for _, u := range w.users {
-		out = append(out, authz.User(u, w.tokenGroups[u]...))
+		out = append(out, authn.User(u, w.tokenGroups[u]...))
 	}
 	for _, id := range w.workloads {
-		p, _ := authz.Workload(id)
+		p, _ := authn.Workload(id)
 		out = append(out, p)
 	}
 	return out
@@ -172,7 +173,7 @@ func (w *world) tuples() []authz.Tuple {
 
 // 期望值：按设计语义直接计算。
 
-func identities(p authz.Principal) []string {
+func identities(p authn.Principal) []string {
 	ids := make([]string, 0, 1+len(p.Groups))
 	ids = append(ids, p.Subject)
 	for _, g := range p.Groups {
@@ -219,7 +220,7 @@ var projectRelations = []string{canGet, canDelete, "can_list_loadbalancers", "ca
 
 var lbRelations = []string{canGet, "can_update", canDelete, "can_update_status"}
 
-func (w *world) expectProject(p authz.Principal, relation, project string) bool {
+func (w *world) expectProject(p authn.Principal, relation, project string) bool {
 	r := w.projectRole(identities(p), project)
 	isService := slices.Contains(w.services[project], p.Subject)
 	switch relation {
@@ -237,7 +238,7 @@ func (w *world) expectProject(p authz.Principal, relation, project string) bool 
 	panic(relation)
 }
 
-func (w *world) expectLB(p authz.Principal, relation, project, name string) bool {
+func (w *world) expectLB(p authn.Principal, relation, project, name string) bool {
 	r := w.lbRole(identities(p), project, name)
 	isService := slices.Contains(w.services[project], p.Subject)
 	switch relation {
@@ -254,7 +255,7 @@ func (w *world) expectLB(p authz.Principal, relation, project, name string) bool
 }
 
 // visible 是"列出项目内 LB"的期望结果。
-func (w *world) visible(p authz.Principal, project string) []string {
+func (w *world) visible(p authn.Principal, project string) []string {
 	var out []string
 	for _, n := range w.lbs[project] {
 		if w.expectProject(p, "can_list_loadbalancers", project) || w.expectLB(p, canGet, project, n) {

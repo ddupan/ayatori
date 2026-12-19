@@ -25,8 +25,9 @@ import (
 	"github.com/openfga/openfga/pkg/storage/sqlcommon"
 	"github.com/pressly/goose/v3"
 	"github.com/pressly/goose/v3/lock"
-	"github.com/spiffe/go-spiffe/v2/spiffeid"
 	"google.golang.org/protobuf/types/known/wrapperspb"
+
+	"go.ddupan.top/ayatori/internal/controlplane/authn"
 )
 
 //go:embed model.fga
@@ -49,33 +50,6 @@ type Tuple struct {
 	User     string
 	Relation string
 	Object   string
-}
-
-// Principal 是已认证的调用者。Groups 来自 OIDC token，检查时作为 contextual tuples 传入，不投射。
-type Principal struct {
-	Subject string
-	Groups  []string
-}
-
-// APISubject 是主体在 API 上的写法：user:<sub> 或 SPIFFE ID。
-func (p Principal) APISubject() string {
-	if w, ok := strings.CutPrefix(p.Subject, "workload:"); ok {
-		return "spiffe://" + w
-	}
-	return p.Subject
-}
-
-func User(sub string, groups ...string) Principal {
-	return Principal{Subject: "user:" + sub, Groups: groups}
-}
-
-// Workload 把 SPIFFE ID 映射为 workload:<trust domain><path>；OpenFGA 的对象 id 不允许含 ':'。
-func Workload(id string) (Principal, error) {
-	parsed, err := spiffeid.FromString(id)
-	if err != nil {
-		return Principal{}, err
-	}
-	return Principal{Subject: "workload:" + parsed.TrustDomain().Name() + parsed.Path()}, nil
 }
 
 type Engine struct {
@@ -229,11 +203,11 @@ func (e *Engine) Tuples(ctx context.Context) ([]Tuple, error) {
 	}
 }
 
-func (e *Engine) Check(ctx context.Context, p Principal, relation, object string, structure []Tuple) (bool, error) {
+func (e *Engine) Check(ctx context.Context, p authn.Principal, relation, object string, structure []Tuple) (bool, error) {
 	resp, err := e.server.Check(ctx, &openfgav1.CheckRequest{
 		StoreId: e.store, AuthorizationModelId: e.model,
 		TupleKey:         &openfgav1.CheckRequestTupleKey{User: p.Subject, Relation: relation, Object: object},
-		ContextualTuples: &openfgav1.ContextualTupleKeys{TupleKeys: keys(p.contextual(structure))},
+		ContextualTuples: &openfgav1.ContextualTupleKeys{TupleKeys: keys(contextual(p, structure))},
 	})
 	if err != nil {
 		return false, err
@@ -248,7 +222,7 @@ type Object struct {
 }
 
 // Filter 用 BatchCheck 逐对象检查，返回允许的对象 id，保持输入顺序。任一检查出错即整体失败（fail closed）。
-func (e *Engine) Filter(ctx context.Context, p Principal, relation string, objects []Object) ([]string, error) {
+func (e *Engine) Filter(ctx context.Context, p authn.Principal, relation string, objects []Object) ([]string, error) {
 	var allowed []string
 	for start := 0; start < len(objects); start += batchSize {
 		chunk := objects[start:min(start+batchSize, len(objects))]
@@ -256,7 +230,7 @@ func (e *Engine) Filter(ctx context.Context, p Principal, relation string, objec
 		for i, object := range chunk {
 			req.Checks = append(req.Checks, &openfgav1.BatchCheckItem{
 				TupleKey:         &openfgav1.CheckRequestTupleKey{User: p.Subject, Relation: relation, Object: object.ID},
-				ContextualTuples: &openfgav1.ContextualTupleKeys{TupleKeys: keys(p.contextual(object.Structure))},
+				ContextualTuples: &openfgav1.ContextualTupleKeys{TupleKeys: keys(contextual(p, object.Structure))},
 				CorrelationId:    fmt.Sprint(i),
 			})
 		}
@@ -281,11 +255,11 @@ func (e *Engine) Filter(ctx context.Context, p Principal, relation string, objec
 }
 
 // ListObjects 只读取已投射的结构关系，尚未投射的新对象不在结果中。可能被截断时返回 ErrIncomplete。
-func (e *Engine) ListObjects(ctx context.Context, p Principal, typ, relation string) ([]string, error) {
+func (e *Engine) ListObjects(ctx context.Context, p authn.Principal, typ, relation string) ([]string, error) {
 	began := time.Now()
 	resp, err := e.server.ListObjects(ctx, &openfgav1.ListObjectsRequest{
 		StoreId: e.store, AuthorizationModelId: e.model, Type: typ, Relation: relation, User: p.Subject,
-		ContextualTuples: &openfgav1.ContextualTupleKeys{TupleKeys: keys(p.contextual(nil))},
+		ContextualTuples: &openfgav1.ContextualTupleKeys{TupleKeys: keys(contextual(p, nil))},
 	})
 	if err != nil {
 		return nil, err
@@ -329,7 +303,7 @@ func (e *Engine) ListUsers(ctx context.Context, object, relation string) ([]stri
 	return users, nil
 }
 
-func (p Principal) contextual(structure []Tuple) []Tuple {
+func contextual(p authn.Principal, structure []Tuple) []Tuple {
 	tuples := make([]Tuple, 0, len(p.Groups)+len(structure))
 	for _, g := range p.Groups {
 		tuples = append(tuples, Tuple{User: p.Subject, Relation: "member", Object: "group:" + g})

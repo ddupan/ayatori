@@ -18,6 +18,7 @@ import (
 
 	"github.com/prometheus/client_golang/prometheus"
 
+	"go.ddupan.top/ayatori/internal/controlplane/authn"
 	"go.ddupan.top/ayatori/internal/controlplane/authz"
 	"go.ddupan.top/ayatori/internal/controlplane/resource"
 	"go.ddupan.top/ayatori/internal/controlplane/store"
@@ -369,7 +370,7 @@ func Subject(s string) (string, error) {
 	case strings.HasPrefix(s, "group:"):
 		return s + "#member", nil
 	case strings.HasPrefix(s, "spiffe://"):
-		w, err := authz.Workload(s)
+		w, err := authn.Workload(s)
 		return w.Subject, err
 	default:
 		return "", fmt.Errorf("%w: %q", errSubject, s)

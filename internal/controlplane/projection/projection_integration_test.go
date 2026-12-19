@@ -17,6 +17,7 @@ import (
 
 	"github.com/prometheus/client_golang/prometheus"
 
+	"go.ddupan.top/ayatori/internal/controlplane/authn"
 	"go.ddupan.top/ayatori/internal/controlplane/authz"
 	"go.ddupan.top/ayatori/internal/controlplane/projection"
 	"go.ddupan.top/ayatori/internal/controlplane/resource"
@@ -267,7 +268,7 @@ func mustObjectScope(t *testing.T, project, target string) resource.Scope {
 }
 
 // check 不传结构 tuples：结构关系也必须来自投射。
-func (w *world) check(t *testing.T, p authz.Principal, relation, object string) bool {
+func (w *world) check(t *testing.T, p authn.Principal, relation, object string) bool {
 	t.Helper()
 	ok, err := w.engine.Check(t.Context(), p, relation, object, nil)
 	if err != nil {
@@ -286,7 +287,7 @@ func TestBindingsAndStructureTakeEffect(t *testing.T) {
 	w.bind(t, resource.PlatformScope(), "admin", "group:platform-admins")
 	w.caughtUp(t, p)
 
-	workload, err := authz.Workload(provider)
+	workload, err := authn.Workload(provider)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -298,16 +299,16 @@ func TestBindingsAndStructureTakeEffect(t *testing.T) {
 	)
 	for _, tc := range []struct {
 		who      string
-		p        authz.Principal
+		p        authn.Principal
 		relation string
 		want     bool
 	}{
-		{"project viewer reads the load balancer", authz.User("alice"), canGet, true},
-		{"project viewer cannot update it", authz.User("alice"), "can_update", false},
-		{"group member edits the load balancer", authz.User("bob", "ops"), "can_update", true},
+		{"project viewer reads the load balancer", authn.User("alice"), canGet, true},
+		{"project viewer cannot update it", authn.User("alice"), "can_update", false},
+		{"group member edits the load balancer", authn.User("bob", "ops"), "can_update", true},
 		{"service writes status", workload, "can_update_status", true},
-		{"platform admin deletes it", authz.User("root", "platform-admins"), canDelete, true},
-		{"stranger reads nothing", authz.User("mallory"), canGet, false},
+		{"platform admin deletes it", authn.User("root", "platform-admins"), canDelete, true},
+		{"stranger reads nothing", authn.User("mallory"), canGet, false},
 	} {
 		if got := w.check(t, tc.p, tc.relation, webObject); got != tc.want {
 			t.Errorf("%s: got %v, want %v", tc.who, got, tc.want)
@@ -316,7 +317,7 @@ func TestBindingsAndStructureTakeEffect(t *testing.T) {
 
 	w.unbind(t, viewer)
 	w.caughtUp(t, p)
-	if w.check(t, authz.User("alice"), canGet, webObject) {
+	if w.check(t, authn.User("alice"), canGet, webObject) {
 		t.Fatal("revoked viewer still reads the load balancer")
 	}
 	if lag := p.metric(t, "ayatori_authz_projection_lag_revisions"); lag != 0 {
@@ -355,7 +356,7 @@ func TestRepairRemovesDrift(t *testing.T) {
 		t.Fatal(err)
 	}
 	eventually(t, "drift to be repaired", func() bool {
-		return !w.check(t, authz.User("mallory"), canGet, teamObject) && w.check(t, authz.User("alice"), canGet, webObject)
+		return !w.check(t, authn.User("mallory"), canGet, teamObject) && w.check(t, authn.User("alice"), canGet, webObject)
 	})
 	w.wantTuples(t, teamTuple, webTuple, authz.Tuple{User: alice, Relation: grantView, Object: teamObject})
 }
@@ -459,7 +460,7 @@ func (w *world) registerHost(t *testing.T) {
 
 func hostTuples(t *testing.T) []authz.Tuple {
 	t.Helper()
-	agent, err := authz.Workload(lbAgent)
+	agent, err := authn.Workload(lbAgent)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -479,18 +480,18 @@ func TestHostAgentFollowsTheHost(t *testing.T) {
 	w.wantTuples(t, append(hostTuples(t), authz.Tuple{User: "group:platform-admins#member", Relation: grantAdmin,
 		Object: platformObject})...)
 
-	agent, err := authz.Workload(lbAgent)
+	agent, err := authn.Workload(lbAgent)
 	if err != nil {
 		t.Fatal(err)
 	}
-	other, err := authz.Workload(provider)
+	other, err := authn.Workload(provider)
 	if err != nil {
 		t.Fatal(err)
 	}
-	admin := authz.User("root", "platform-admins")
+	admin := authn.User("root", "platform-admins")
 	for _, tc := range []struct {
 		who      string
-		p        authz.Principal
+		p        authn.Principal
 		relation string
 		want     bool
 	}{
@@ -528,7 +529,7 @@ func TestHostAgentIsRebuiltFromFacts(t *testing.T) {
 	if err := w.engine.Write(t.Context(), nil, hostTuples(t)[1:]); err != nil {
 		t.Fatal(err)
 	}
-	agent, err := authz.Workload(lbAgent)
+	agent, err := authn.Workload(lbAgent)
 	if err != nil {
 		t.Fatal(err)
 	}
