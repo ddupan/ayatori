@@ -15,6 +15,7 @@ import (
 	api "go.ddupan.top/ayatori/api/controlplane"
 	"go.ddupan.top/ayatori/internal/controlplane/authn"
 	"go.ddupan.top/ayatori/internal/controlplane/broker"
+	"go.ddupan.top/ayatori/internal/controlplane/loadbalancer"
 	"go.ddupan.top/ayatori/internal/controlplane/resource"
 	"go.ddupan.top/ayatori/internal/controlplane/store"
 )
@@ -45,7 +46,7 @@ type Discovery struct {
 	CA []byte
 }
 
-func New(resources *resource.Store, changes *broker.Broker, options Options) (http.Handler, error) {
+func New(resources *resource.Store, loadBalancers *loadbalancer.Operations, changes *broker.Broker, options Options) (http.Handler, error) {
 	if options.Authenticator == nil || options.Authorizer == nil || options.Projection == nil {
 		return nil, errors.New("server: authenticator, authorizer and projection are required")
 	}
@@ -59,7 +60,7 @@ func New(resources *resource.Store, changes *broker.Broker, options Options) (ht
 	if err != nil {
 		return nil, err
 	}
-	h := &handler{resources: resources, changes: changes, authorizer: authorizer, projection: options.Projection,
+	h := &handler{resources: resources, loadBalancers: loadBalancers, changes: changes, authorizer: authorizer, projection: options.Projection,
 		statusResync: options.StatusResync, discovery: options.Discovery, logger: options.Logger}
 	return api.NewServer(h, security{options.Authenticator}, api.WithMiddleware(authorizer.middleware))
 }
@@ -71,13 +72,14 @@ type Projection interface {
 }
 
 type handler struct {
-	resources    *resource.Store
-	changes      *broker.Broker
-	authorizer   *authorizer
-	projection   Projection
-	statusResync time.Duration
-	discovery    Discovery
-	logger       *slog.Logger
+	resources     *resource.Store
+	loadBalancers *loadbalancer.Operations
+	changes       *broker.Broker
+	authorizer    *authorizer
+	projection    Projection
+	statusResync  time.Duration
+	discovery     Discovery
+	logger        *slog.Logger
 }
 
 func (h *handler) GetDiscovery(context.Context) (*api.Discovery, error) {
@@ -144,8 +146,8 @@ func statusOf(err error) int {
 	case errors.Is(err, resource.ErrPreconditionFailed):
 		return http.StatusPreconditionFailed
 	case errors.Is(err, resource.ErrAlreadyExists), errors.Is(err, resource.ErrProjectNotEmpty),
-		errors.Is(err, resource.ErrDeleting), errors.Is(err, resource.ErrAddressInUse),
-		errors.Is(err, resource.ErrPoolExhausted):
+		errors.Is(err, resource.ErrDeleting), errors.Is(err, loadbalancer.ErrAddressInUse),
+		errors.Is(err, loadbalancer.ErrPoolExhausted):
 		return http.StatusConflict
 	case errors.Is(err, broker.ErrRevisionTooOld):
 		return http.StatusGone
@@ -202,7 +204,7 @@ func (h *handler) DeleteProject(ctx context.Context, params api.DeleteProjectPar
 }
 
 func (h *handler) CreateLoadBalancerBackend(ctx context.Context, req *api.CreateLoadBalancerBackend, params api.CreateLoadBalancerBackendParams) (*api.LoadBalancerBackend, error) {
-	b, err := h.resources.CreateLoadBalancerBackend(ctx, string(params.Project), string(req.Name), fromLoadBalancerBackendSpec(req.Spec))
+	b, err := h.loadBalancers.CreateLoadBalancerBackend(ctx, string(params.Project), string(req.Name), fromLoadBalancerBackendSpec(req.Spec))
 	if err != nil {
 		return nil, err
 	}
@@ -211,7 +213,7 @@ func (h *handler) CreateLoadBalancerBackend(ctx context.Context, req *api.Create
 }
 
 func (h *handler) GetLoadBalancerBackend(ctx context.Context, params api.GetLoadBalancerBackendParams) (*api.LoadBalancerBackend, error) {
-	b, err := h.resources.GetLoadBalancerBackend(ctx, string(params.Project), string(params.Name))
+	b, err := h.loadBalancers.GetLoadBalancerBackend(ctx, string(params.Project), string(params.Name))
 	if err != nil {
 		return nil, err
 	}
@@ -220,7 +222,7 @@ func (h *handler) GetLoadBalancerBackend(ctx context.Context, params api.GetLoad
 }
 
 func (h *handler) ListLoadBalancerBackends(ctx context.Context, params api.ListLoadBalancerBackendsParams) (*api.LoadBalancerBackendList, error) {
-	items, revision, err := h.resources.ListLoadBalancerBackends(ctx, string(params.Project))
+	items, revision, err := h.loadBalancers.ListLoadBalancerBackends(ctx, string(params.Project))
 	if err != nil {
 		return nil, err
 	}
@@ -232,7 +234,7 @@ func (h *handler) ReplaceLoadBalancerBackend(ctx context.Context, req *api.Repla
 	if err != nil {
 		return nil, err
 	}
-	b, err := h.resources.ReplaceLoadBalancerBackend(ctx, string(params.Project), string(params.Name),
+	b, err := h.loadBalancers.ReplaceLoadBalancerBackend(ctx, string(params.Project), string(params.Name),
 		fromLoadBalancerBackendSpec(req.Spec), precondition)
 	if err != nil {
 		return nil, err
@@ -246,12 +248,12 @@ func (h *handler) DeleteLoadBalancerBackend(ctx context.Context, params api.Dele
 	if err != nil {
 		return err
 	}
-	return h.resources.DeleteLoadBalancerBackend(ctx, string(params.Project), string(params.Name), precondition)
+	return h.loadBalancers.DeleteLoadBalancerBackend(ctx, string(params.Project), string(params.Name), precondition)
 }
 
 func (h *handler) CreateLoadBalancer(ctx context.Context, req *api.CreateLoadBalancer,
 	params api.CreateLoadBalancerParams) (*api.LoadBalancer, error) {
-	lb, err := h.resources.CreateLoadBalancer(ctx, string(params.Project), string(req.Name),
+	lb, err := h.loadBalancers.CreateLoadBalancer(ctx, string(params.Project), string(req.Name),
 		fromLoadBalancerSpec(req.Spec))
 	if err != nil {
 		return nil, err
@@ -261,7 +263,7 @@ func (h *handler) CreateLoadBalancer(ctx context.Context, req *api.CreateLoadBal
 }
 
 func (h *handler) GetLoadBalancer(ctx context.Context, params api.GetLoadBalancerParams) (*api.LoadBalancer, error) {
-	lb, err := h.resources.GetLoadBalancer(ctx, string(params.Project), string(params.Name))
+	lb, err := h.loadBalancers.GetLoadBalancer(ctx, string(params.Project), string(params.Name))
 	if err != nil {
 		return nil, err
 	}
@@ -274,11 +276,11 @@ func (h *handler) ListLoadBalancers(ctx context.Context, params api.ListLoadBala
 	if err != nil {
 		return nil, err
 	}
-	items, revision, err := h.resources.ListLoadBalancers(ctx, string(params.Project))
+	items, revision, err := h.loadBalancers.ListLoadBalancers(ctx, string(params.Project))
 	if err != nil {
 		return nil, err
 	}
-	items = slices.DeleteFunc(items, func(lb resource.LoadBalancer) bool { return !visible.contains(lb.Meta.Name) })
+	items = slices.DeleteFunc(items, func(lb loadbalancer.LoadBalancer) bool { return !visible.contains(lb.Meta.Name) })
 	return &api.LoadBalancerList{Items: mapSlice(items, toLoadBalancer), Revision: formatRevision(revision)}, nil
 }
 
@@ -288,7 +290,7 @@ func (h *handler) ReplaceLoadBalancer(ctx context.Context, req *api.ReplaceLoadB
 	if err != nil {
 		return nil, err
 	}
-	lb, err := h.resources.ReplaceLoadBalancer(ctx, string(params.Project), string(params.Name),
+	lb, err := h.loadBalancers.ReplaceLoadBalancer(ctx, string(params.Project), string(params.Name),
 		fromLoadBalancerSpec(req.Spec), precondition)
 	if err != nil {
 		return nil, err
@@ -302,7 +304,7 @@ func (h *handler) DeleteLoadBalancer(ctx context.Context, params api.DeleteLoadB
 	if err != nil {
 		return nil, err
 	}
-	lb, err := h.resources.DeleteLoadBalancer(ctx, string(params.Project), string(params.Name), precondition)
+	lb, err := h.loadBalancers.DeleteLoadBalancer(ctx, string(params.Project), string(params.Name), precondition)
 	if err != nil {
 		return nil, err
 	}

@@ -6,9 +6,10 @@ import (
 	"strings"
 
 	api "go.ddupan.top/ayatori/api/controlplane"
+	"go.ddupan.top/ayatori/internal/controlplane/loadbalancer"
 	"go.ddupan.top/ayatori/internal/controlplane/resource"
 	"go.ddupan.top/ayatori/internal/controlplane/store"
-	"go.ddupan.top/ayatori/internal/loadbalancer/domain/loadbalancer"
+	domain "go.ddupan.top/ayatori/internal/loadbalancer/domain/loadbalancer"
 )
 
 // revision 在 API 上是不透明令牌。
@@ -50,18 +51,18 @@ var defaultHealthCheck = func() api.HealthCheck {
 	return hc
 }()
 
-func fromLoadBalancerBackendSpec(spec api.LoadBalancerBackendSpec) resource.LoadBalancerBackendSpec {
-	endpoints := make([]resource.Endpoint, len(spec.Endpoints))
+func fromLoadBalancerBackendSpec(spec api.LoadBalancerBackendSpec) loadbalancer.LoadBalancerBackendSpec {
+	endpoints := make([]loadbalancer.Endpoint, len(spec.Endpoints))
 	for i, e := range spec.Endpoints {
-		endpoints[i] = resource.Endpoint{Address: e.Address, Port: int32(e.Port)}
+		endpoints[i] = loadbalancer.Endpoint{Address: e.Address, Port: int32(e.Port)}
 	}
 	hc := spec.HealthCheck.Or(defaultHealthCheck)
-	return resource.LoadBalancerBackendSpec{
+	return loadbalancer.LoadBalancerBackendSpec{
 		Endpoints:     endpoints,
-		ProxyProtocol: resource.ProxyProtocol(spec.ProxyProtocol.Value),
+		ProxyProtocol: loadbalancer.ProxyProtocol(spec.ProxyProtocol.Value),
 		DrainTimeout:  spec.DrainTimeout.Value,
-		HealthCheck: resource.HealthCheck{
-			Type:               resource.HealthCheckType(hc.Type.Value),
+		HealthCheck: loadbalancer.HealthCheck{
+			Type:               loadbalancer.HealthCheckType(hc.Type.Value),
 			Port:               int32(hc.Port.Value),
 			Path:               hc.Path.Value,
 			ExpectedStatuses:   hc.ExpectedStatuses,
@@ -73,7 +74,7 @@ func fromLoadBalancerBackendSpec(spec api.LoadBalancerBackendSpec) resource.Load
 	}
 }
 
-func toLoadBalancerBackend(b resource.LoadBalancerBackend) api.LoadBalancerBackend {
+func toLoadBalancerBackend(b loadbalancer.LoadBalancerBackend) api.LoadBalancerBackend {
 	endpoints := make([]api.Endpoint, len(b.Spec.Endpoints))
 	for i, e := range b.Spec.Endpoints {
 		endpoints[i] = api.Endpoint{Address: e.Address, Port: api.Port(e.Port)}
@@ -104,20 +105,20 @@ func toLoadBalancerBackend(b resource.LoadBalancerBackend) api.LoadBalancerBacke
 	}
 }
 
-func fromLoadBalancerSpec(spec api.LoadBalancerSpec) resource.LoadBalancerSpec {
-	ports := make([]resource.Port, len(spec.Ports))
+func fromLoadBalancerSpec(spec api.LoadBalancerSpec) loadbalancer.LoadBalancerSpec {
+	ports := make([]loadbalancer.Port, len(spec.Ports))
 	for i, p := range spec.Ports {
-		ports[i] = resource.Port{
+		ports[i] = loadbalancer.Port{
 			Name:        string(p.Name.Value),
 			Port:        int32(p.Port),
 			Backend:     string(p.BackendRef.Name),
 			IdleTimeout: p.IdleTimeout.Value,
 		}
 	}
-	return resource.LoadBalancerSpec{Address: spec.Address.Value, Ports: ports}
+	return loadbalancer.LoadBalancerSpec{Address: spec.Address.Value, Ports: ports}
 }
 
-func toLoadBalancer(lb resource.LoadBalancer) api.LoadBalancer {
+func toLoadBalancer(lb loadbalancer.LoadBalancer) api.LoadBalancer {
 	ports := make([]api.LoadBalancerPort, len(lb.Spec.Ports))
 	for i, p := range lb.Spec.Ports {
 		ports[i] = api.LoadBalancerPort{
@@ -141,7 +142,7 @@ func toLoadBalancer(lb resource.LoadBalancer) api.LoadBalancer {
 	return api.LoadBalancer{Metadata: toMetadata(lb.Meta), Spec: spec, Status: status}
 }
 
-func toConditions(lb *loadbalancer.LoadBalancer) []api.LoadBalancerCondition {
+func toConditions(lb *domain.LoadBalancer) []api.LoadBalancerCondition {
 	condition := func(typ api.LoadBalancerConditionType, status bool, reason, message string) api.LoadBalancerCondition {
 		c := api.LoadBalancerCondition{Type: typ, Status: status, Reason: reason}
 		if message != "" {
@@ -152,9 +153,9 @@ func toConditions(lb *loadbalancer.LoadBalancer) []api.LoadBalancerCondition {
 	programmed, programmedReason, programmedMessage := lb.Programmed()
 	resolved, resolvedReason, resolvedMessage := lb.ResolvedRefs()
 	ready, readyReason, readyMessage := lb.EndpointsReady()
-	degraded := condition(api.LoadBalancerConditionTypeDegraded, false, loadbalancer.ReasonAllHostsReady, "")
+	degraded := condition(api.LoadBalancerConditionTypeDegraded, false, domain.ReasonAllHostsReady, "")
 	if hosts := lb.Degraded(); len(hosts) > 0 {
-		degraded = condition(api.LoadBalancerConditionTypeDegraded, true, loadbalancer.ReasonHostsDegraded,
+		degraded = condition(api.LoadBalancerConditionTypeDegraded, true, domain.ReasonHostsDegraded,
 			"未就绪的主机："+strings.Join(hosts, ", "))
 	}
 	return []api.LoadBalancerCondition{
@@ -165,7 +166,7 @@ func toConditions(lb *loadbalancer.LoadBalancer) []api.LoadBalancerCondition {
 	}
 }
 
-func toPortStatuses(ports []resource.Port, health []loadbalancer.PortHealth) []api.LoadBalancerPortStatus {
+func toPortStatuses(ports []loadbalancer.Port, health []domain.PortHealth) []api.LoadBalancerPortStatus {
 	out := make([]api.LoadBalancerPortStatus, len(health))
 	for i, port := range health {
 		out[i] = api.LoadBalancerPortStatus{Port: api.Port(port.Port), Endpoints: int32(len(port.Endpoints))}
@@ -174,7 +175,7 @@ func toPortStatuses(ports []resource.Port, health []loadbalancer.PortHealth) []a
 				out[i].ReadyEndpoints++
 			}
 		}
-		if j := slices.IndexFunc(ports, func(p resource.Port) bool { return p.Port == port.Port }); j >= 0 && ports[j].Name != "" {
+		if j := slices.IndexFunc(ports, func(p loadbalancer.Port) bool { return p.Port == port.Port }); j >= 0 && ports[j].Name != "" {
 			out[i].Name = api.NewOptName(api.Name(ports[j].Name))
 		}
 	}

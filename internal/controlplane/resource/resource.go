@@ -1,5 +1,5 @@
-// Package resource 是控制面资源的记录系统（ADR-0029）：项目、LoadBalancerBackend、LoadBalancer、LB 主机与角色绑定的持久化与
-// 不变量。每个写操作是一个事务，写入与它的变更记录一起提交；变更的 Object 是写入后的资源（删除时为
+// Package resource 是控制面资源的记录系统（ADR-0029）：对象模型与通用的读写生命周期，以及项目、角色绑定与审计的
+// 持久化。每个写操作是一个事务，写入与它的变更记录一起提交；变更的 Object 是写入后的资源（删除时为
 // 删除前的最后状态），按 JSON 编码。
 package resource
 
@@ -16,15 +16,11 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 
 	"go.ddupan.top/ayatori/internal/controlplane/store"
-	"go.ddupan.top/ayatori/internal/loadbalancer/domain/address"
 )
 
 // 变更记录中的 Kind。
 const (
-	KindProject             = "Project"
-	KindLoadBalancerBackend = "LoadBalancerBackend"
-	KindLoadBalancer        = "LoadBalancer"
-	KindLoadBalancerHost    = "LoadBalancerHost"
+	KindProject = "Project"
 )
 
 var (
@@ -34,8 +30,6 @@ var (
 	ErrPreconditionFailed = errors.New("revision does not match")
 	ErrProjectNotEmpty    = errors.New("project still has resources")
 	ErrDeleting           = errors.New("object is being deleted")
-	ErrAddressInUse       = errors.New("address is in use")
-	ErrPoolExhausted      = errors.New("address pool is exhausted")
 )
 
 // InvalidError 是 spec 违反了跨字段规则；单字段的格式与范围由 API 边界校验。
@@ -45,11 +39,12 @@ type InvalidError struct {
 
 func (e *InvalidError) Error() string { return strings.Join(e.Problems, "; ") }
 
-type problems []string
+// Problems 收集 spec 违反的规则，Err 在有违反时给出 InvalidError。
+type Problems []string
 
-func (p *problems) addf(format string, args ...any) { *p = append(*p, fmt.Sprintf(format, args...)) }
+func (p *Problems) Addf(format string, args ...any) { *p = append(*p, fmt.Sprintf(format, args...)) }
 
-func (p problems) err() error {
+func (p Problems) Err() error {
 	if len(p) == 0 {
 		return nil
 	}
@@ -68,21 +63,21 @@ type Meta struct {
 	DeletionRequestedAt *time.Time `json:"deletionRequestedAt,omitempty"`
 }
 
-func (m Meta) key() string { return m.Project + "/" + m.Name }
+// Key 是对象在变更记录中的 key。
+func (m Meta) Key() string { return m.Project + "/" + m.Name }
 
 // SplitKey 拆开变更记录与 LoadBalancerKeys 中的 key。
 func SplitKey(key string) (project, name string, ok bool) {
 	return strings.Cut(key, "/")
 }
 
-// Store 执行资源的读写。Pool 是 LoadBalancer 的 VIP 地址池。
+// Store 执行项目、角色绑定与审计的读写。
 type Store struct {
-	db   *store.DB
-	pool address.Pool
+	db *store.DB
 }
 
-func New(db *store.DB, pool address.Pool) *Store {
-	return &Store{db: db, pool: pool}
+func New(db *store.DB) *Store {
+	return &Store{db: db}
 }
 
 // Revision 是当前已提交的 revision。
@@ -95,7 +90,8 @@ func (s *Store) Revision(ctx context.Context) (store.Revision, error) {
 	return revision, err
 }
 
-func record(tx *store.Tx, kind string, typ store.EventType, key string, object any) error {
+// Record 把写入的对象记入变更；删除时 object 是删除前的最后状态。
+func Record(tx *store.Tx, kind string, typ store.EventType, key string, object any) error {
 	data, err := json.Marshal(object)
 	if err != nil {
 		return err
@@ -104,16 +100,16 @@ func record(tx *store.Tx, kind string, typ store.EventType, key string, object a
 	return nil
 }
 
-// checkRevision 校验 If-Match；ifMatch 为 nil 表示无条件。
-func checkRevision(ifMatch *store.Revision, current store.Revision) error {
+// CheckRevision 校验 If-Match；ifMatch 为 nil 表示无条件。
+func CheckRevision(ifMatch *store.Revision, current store.Revision) error {
 	if ifMatch != nil && *ifMatch != current {
 		return ErrPreconditionFailed
 	}
 	return nil
 }
 
-// list 在一个快照中读出全部行，并给出该快照的 revision：从它开始 watch 不会漏掉之后的变更。
-func list[T any](ctx context.Context, db *store.DB, scan func(pgx.CollectableRow) (T, error),
+// List 在一个快照中读出全部行，并给出该快照的 revision：从它开始 watch 不会漏掉之后的变更。
+func List[T any](ctx context.Context, db *store.DB, scan func(pgx.CollectableRow) (T, error),
 	query string, args ...any) ([]T, store.Revision, error) {
 	var items []T
 	var revision store.Revision
@@ -161,8 +157,8 @@ func lock[T any](ctx context.Context, tx *store.Tx, scan func(pgx.CollectableRow
 	return item, err
 }
 
-// constraint 返回违反的约束名；不是约束违反时为空。
-func constraint(err error, code string) string {
+// Constraint 返回违反的约束名；不是约束违反时为空。
+func Constraint(err error, code string) string {
 	var pgErr *pgconn.PgError
 	if errors.As(err, &pgErr) && pgErr.Code == code {
 		return pgErr.ConstraintName
@@ -170,7 +166,26 @@ func constraint(err error, code string) string {
 	return ""
 }
 
+// PostgreSQL 的约束违反错误码。
 const (
-	uniqueViolation     = "23505"
+	UniqueViolation     = "23505"
 	foreignKeyViolation = "23503"
 )
+
+// SameJSON 判断两个值编码后是否相同。
+func SameJSON(a, b any) (bool, error) {
+	x, err := json.Marshal(a)
+	if err != nil {
+		return false, err
+	}
+	y, err := json.Marshal(b)
+	return string(x) == string(y), err
+}
+
+// NotFound 把查询没有结果翻译为 what 的 ErrNotFound。
+func NotFound(err error, what string) error {
+	if errors.Is(err, pgx.ErrNoRows) {
+		return fmt.Errorf("%s: %w", what, ErrNotFound)
+	}
+	return err
+}

@@ -68,9 +68,9 @@ func ProjectScope(project string) Scope { return Scope{project: project} }
 func ObjectScope(project, target string) (Scope, error) {
 	s := Scope{project: project, target: target}
 	if _, _, ok := s.object(); !ok {
-		var p problems
-		p.addf("target %q: unknown collection; grantable: %s", target, strings.Join(slices.Sorted(maps.Keys(collections)), ", "))
-		return Scope{}, p.err()
+		var p Problems
+		p.Addf("target %q: unknown collection; grantable: %s", target, strings.Join(slices.Sorted(maps.Keys(collections)), ", "))
+		return Scope{}, p.Err()
 	}
 	return s, nil
 }
@@ -137,7 +137,7 @@ func (s Scope) exists(ctx context.Context, tx pgx.Tx, writing bool) error {
 	case s.target == "":
 		var found bool
 		err := tx.QueryRow(ctx, `SELECT true FROM projects WHERE name = $1`, s.project).Scan(&found)
-		return notFound(err, fmt.Sprintf("project %q", s.project))
+		return NotFound(err, fmt.Sprintf("project %q", s.project))
 	default:
 		c, name, _ := s.object()
 		return c.exists(ctx, tx, s.project, name, writing)
@@ -148,11 +148,12 @@ func loadBalancerExists(ctx context.Context, tx pgx.Tx, project, name string, wr
 	var deleting bool
 	err := tx.QueryRow(ctx, `SELECT deletion_requested_at IS NOT NULL FROM load_balancers
 		WHERE project = $1 AND name = $2`, project, name).Scan(&deleting)
+	what := fmt.Sprintf("loadbalancer %s/%s", project, name)
 	if err != nil {
-		return notFound(err, loadBalancers.describe(project, name))
+		return NotFound(err, what)
 	}
 	if writing && deleting {
-		return fmt.Errorf("%s: %w", loadBalancers.describe(project, name), ErrDeleting)
+		return fmt.Errorf("%s: %w", what, ErrDeleting)
 	}
 	return nil
 }
@@ -167,13 +168,6 @@ func nullable(s string) *string {
 		return nil
 	}
 	return &s
-}
-
-func notFound(err error, what string) error {
-	if errors.Is(err, pgx.ErrNoRows) {
-		return fmt.Errorf("%s: %w", what, ErrNotFound)
-	}
-	return err
 }
 
 // RoleBinding 把一个预定义角色授予一个主体。不可修改：换角色即删除后重建。
@@ -191,18 +185,18 @@ type RoleBinding struct {
 func (b RoleBinding) Scope() Scope { return Scope{project: b.Project, target: b.Target} }
 
 func (s Scope) validate(role, subject string) error {
-	var p problems
+	var p Problems
 	if grantable := s.grantable(); !slices.Contains(grantable, role) {
-		p.addf("role %q cannot be granted on %s; grantable: %s", role, s, strings.Join(grantable, ", "))
+		p.Addf("role %q cannot be granted on %s; grantable: %s", role, s, strings.Join(grantable, ", "))
 	}
 	workload, err := parseSubject(subject)
 	switch {
 	case err != nil:
-		p.addf("subject %q: %v", subject, err)
+		p.Addf("subject %q: %v", subject, err)
 	case role == serviceRole && !workload:
-		p.addf("subject %q: role service can only be granted to workloads", subject)
+		p.Addf("subject %q: role service can only be granted to workloads", subject)
 	}
-	return p.err()
+	return p.Err()
 }
 
 var errSubjectForm = errors.New("must be user:<sub>, group:<name> or a SPIFFE ID")
@@ -239,7 +233,7 @@ func (s *Store) CreateRoleBinding(ctx context.Context, scope Scope, role, subjec
 		return RoleBinding{}, err
 	}
 	var b RoleBinding
-	err := s.write(ctx, func(tx *store.Tx) error {
+	err := Write(ctx, s.db, func(tx *store.Tx) error {
 		if err := scope.exists(ctx, tx, true); err != nil {
 			return err
 		}
@@ -252,9 +246,9 @@ func (s *Store) CreateRoleBinding(ctx context.Context, scope Scope, role, subjec
 		if b, err = pgx.CollectExactlyOneRow(rows, scanRoleBinding); err != nil {
 			return err
 		}
-		return record(tx, KindRoleBinding, store.Added, b.ID.String(), b)
+		return Record(tx, KindRoleBinding, store.Added, b.ID.String(), b)
 	})
-	if constraint(err, uniqueViolation) == "role_bindings_scope_role_subject_key" {
+	if Constraint(err, UniqueViolation) == "role_bindings_scope_role_subject_key" {
 		return b, fmt.Errorf("%s already has role %s on %s: %w", subject, role, scope, ErrAlreadyExists)
 	}
 	return b, err
@@ -274,7 +268,7 @@ func (s *Store) GetRoleBinding(ctx context.Context, scope Scope, id uuid.UUID) (
 			return err
 		}
 		b, err = pgx.CollectExactlyOneRow(rows, scanRoleBinding)
-		return notFound(err, roleBindingName(scope, id))
+		return NotFound(err, roleBindingName(scope, id))
 	})
 	return b, err
 }
@@ -302,7 +296,7 @@ func (s *Store) ListRoleBindings(ctx context.Context, scope Scope) ([]RoleBindin
 
 // DeleteRoleBinding 删除 scope 范围内的绑定；对象删除中同样允许，收回权限不必等对象删完。
 func (s *Store) DeleteRoleBinding(ctx context.Context, scope Scope, id uuid.UUID) error {
-	err := s.write(ctx, func(tx *store.Tx) error {
+	err := Write(ctx, s.db, func(tx *store.Tx) error {
 		if err := scope.exists(ctx, tx, false); err != nil {
 			return err
 		}
@@ -314,15 +308,15 @@ func (s *Store) DeleteRoleBinding(ctx context.Context, scope Scope, id uuid.UUID
 		}
 		b, err := pgx.CollectExactlyOneRow(rows, scanRoleBinding)
 		if err != nil {
-			return notFound(err, roleBindingName(scope, id))
+			return NotFound(err, roleBindingName(scope, id))
 		}
-		return record(tx, KindRoleBinding, store.Deleted, b.ID.String(), b)
+		return Record(tx, KindRoleBinding, store.Deleted, b.ID.String(), b)
 	})
 	return err
 }
 
 // dropRoleBindings 在删除范围对象的事务中删除范围内的全部绑定。
-func dropRoleBindings(ctx context.Context, tx *store.Tx, scope Scope) error {
+func DropRoleBindings(ctx context.Context, tx *store.Tx, scope Scope) error {
 	cond, args := scope.within()
 	rows, err := tx.Query(ctx, `DELETE FROM role_bindings WHERE `+cond+` RETURNING `+roleBindingColumns, args...)
 	if err != nil {
@@ -333,7 +327,7 @@ func dropRoleBindings(ctx context.Context, tx *store.Tx, scope Scope) error {
 		return err
 	}
 	for _, b := range dropped {
-		if err := record(tx, KindRoleBinding, store.Deleted, b.ID.String(), b); err != nil {
+		if err := Record(tx, KindRoleBinding, store.Deleted, b.ID.String(), b); err != nil {
 			return err
 		}
 	}
@@ -392,4 +386,11 @@ func (s *Store) AuthorizationFacts(ctx context.Context) (AuthorizationFacts, sto
 		return err
 	})
 	return facts, revision, err
+}
+
+// HACK: 可授权集合的存在性检查直接读 LB 的表；iam 模块成形后改由 loadbalancer 模块注册集合（ADR-0030）。
+func hostExists(ctx context.Context, tx pgx.Tx, name string) error {
+	var found bool
+	err := tx.QueryRow(ctx, `SELECT true FROM load_balancer_hosts WHERE name = $1`, name).Scan(&found)
+	return NotFound(err, fmt.Sprintf("loadbalancerhost %q", name))
 }

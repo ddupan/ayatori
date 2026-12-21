@@ -12,6 +12,7 @@ import (
 	api "go.ddupan.top/ayatori/api/controlplane"
 	"go.ddupan.top/ayatori/internal/controlplane/authn/authntest"
 	"go.ddupan.top/ayatori/internal/controlplane/broker"
+	"go.ddupan.top/ayatori/internal/controlplane/loadbalancer"
 	"go.ddupan.top/ayatori/internal/controlplane/resource"
 	"go.ddupan.top/ayatori/internal/controlplane/store"
 )
@@ -345,8 +346,8 @@ func TestWatchFollowsLoadBalancersAndTheirBackends(t *testing.T) {
 		t.Fatal(err)
 	}
 	revision, _ := strconv.ParseInt(lb.Metadata.Revision, 10, 64)
-	if err := c.resources.UpdateLoadBalancerStatus(resource.ControlPlane(t.Context(), "updateLoadBalancerStatus", team),
-		team, web, store.Revision(revision), resource.LoadBalancerStatus{Hostname: "web.team.lb.example.test"}); err != nil {
+	if err := c.loadBalancers.UpdateLoadBalancerStatus(resource.ControlPlane(t.Context(), "updateLoadBalancerStatus", team),
+		team, web, store.Revision(revision), loadbalancer.LoadBalancerStatus{Hostname: "web.team.lb.example.test"}); err != nil {
 		t.Fatal(err)
 	}
 	expectNoAssignment(t, s)
@@ -357,7 +358,7 @@ func TestWatchFollowsLoadBalancersAndTheirBackends(t *testing.T) {
 	if deleted.ID == "" || deleted.Data.Digest != first.Data.Digest {
 		t.Fatalf("deleted: %+v", deleted)
 	}
-	if err := c.resources.RemoveLoadBalancer(resource.ControlPlane(t.Context(), "removeLoadBalancer", team), team, apiLB,
+	if err := c.loadBalancers.RemoveLoadBalancer(resource.ControlPlane(t.Context(), "removeLoadBalancer", team), team, apiLB,
 		deleted.Data.UID); err != nil {
 		t.Fatal(err)
 	}

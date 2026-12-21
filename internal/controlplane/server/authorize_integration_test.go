@@ -43,7 +43,7 @@ func removeLB(t *testing.T, c *testServer, name string) {
 	if err != nil {
 		t.Fatal("delete:", err)
 	}
-	if err := c.resources.RemoveLoadBalancer(resource.ControlPlane(t.Context(), "removeLoadBalancer", team), team, name, lb.Metadata.UID); err != nil {
+	if err := c.loadBalancers.RemoveLoadBalancer(resource.ControlPlane(t.Context(), "removeLoadBalancer", team), team, name, lb.Metadata.UID); err != nil {
 		t.Fatal("remove:", err)
 	}
 }
@@ -201,7 +201,7 @@ func TestRolesGrantTheirOperations(t *testing.T) {
 				removeLB(t, c, "doomed")
 				return err
 			}
-			if err := c.resources.RemoveLoadBalancer(resource.ControlPlane(ctx, "removeLoadBalancer", team), team, "doomed", doomed.Metadata.UID); err != nil {
+			if err := c.loadBalancers.RemoveLoadBalancer(resource.ControlPlane(ctx, "removeLoadBalancer", team), team, "doomed", doomed.Metadata.UID); err != nil {
 				t.Fatal("remove:", err)
 			}
 			return nil

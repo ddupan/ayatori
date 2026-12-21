@@ -9,9 +9,10 @@ import (
 	"net/netip"
 	"time"
 
+	"go.ddupan.top/ayatori/internal/controlplane/loadbalancer"
 	"go.ddupan.top/ayatori/internal/controlplane/resource"
 	"go.ddupan.top/ayatori/internal/controlplane/store"
-	"go.ddupan.top/ayatori/internal/loadbalancer/domain/loadbalancer"
+	domain "go.ddupan.top/ayatori/internal/loadbalancer/domain/loadbalancer"
 )
 
 // DNS 维护 Ayatori 独占 zone 中的 A 记录。
@@ -34,11 +35,11 @@ type Options struct {
 }
 
 type Reconciler struct {
-	resources *resource.Store
-	options   Options
+	loadBalancers *loadbalancer.Operations
+	options       Options
 }
 
-func New(resources *resource.Store, options Options) *Reconciler {
+func New(loadBalancers *loadbalancer.Operations, options Options) *Reconciler {
 	if options.Retry <= 0 {
 		options.Retry = 5 * time.Second
 	}
@@ -48,11 +49,11 @@ func New(resources *resource.Store, options Options) *Reconciler {
 	if options.Timeout <= 0 {
 		options.Timeout = 10 * time.Second
 	}
-	return &Reconciler{resources: resources, options: options}
+	return &Reconciler{loadBalancers: loadBalancers, options: options}
 }
 
 func (r *Reconciler) Keys(ctx context.Context) ([]string, store.Revision, error) {
-	return r.resources.LoadBalancerKeys(ctx)
+	return r.loadBalancers.LoadBalancerKeys(ctx)
 }
 
 func (r *Reconciler) Reconcile(ctx context.Context, key string) (time.Duration, error) {
@@ -60,7 +61,7 @@ func (r *Reconciler) Reconcile(ctx context.Context, key string) (time.Duration, 
 	if !ok {
 		return 0, fmt.Errorf("malformed key %q", key)
 	}
-	object, err := r.resources.GetLoadBalancer(ctx, project, name)
+	object, err := r.loadBalancers.GetLoadBalancer(ctx, project, name)
 	if errors.Is(err, resource.ErrNotFound) {
 		return 0, nil
 	}
@@ -77,16 +78,16 @@ func (r *Reconciler) Reconcile(ctx context.Context, key string) (time.Duration, 
 		if !lb.HostsReleased() || !lb.RecordReleased() {
 			return r.options.Retry, nil
 		}
-		return 0, r.resources.RemoveLoadBalancer(resource.ControlPlane(ctx, "removeLoadBalancer", project),
+		return 0, r.loadBalancers.RemoveLoadBalancer(resource.ControlPlane(ctx, "removeLoadBalancer", project),
 			project, name, object.Meta.UID)
 	}
 
-	status := resource.LoadBalancerStatus{}
+	status := loadbalancer.LoadBalancerStatus{}
 	_, published, _ := lb.Published()
 	if published {
 		status.Hostname = lb.Hostname(r.options.Zone)
 	}
-	err = r.resources.UpdateLoadBalancerStatus(resource.ControlPlane(ctx, "updateLoadBalancerStatus", project),
+	err = r.loadBalancers.UpdateLoadBalancerStatus(resource.ControlPlane(ctx, "updateLoadBalancerStatus", project),
 		project, name, object.Meta.Revision, status)
 	if errors.Is(err, resource.ErrPreconditionFailed) || errors.Is(err, resource.ErrNotFound) {
 		// 对象在本轮观察之后被改过，它的变更事件会再次触发收敛。
@@ -102,7 +103,7 @@ func (r *Reconciler) Reconcile(ctx context.Context, key string) (time.Duration, 
 }
 
 // record 观察并至多写入一次 Hostname 的 A 记录。
-func (r *Reconciler) record(ctx context.Context, lb *loadbalancer.LoadBalancer, deleting bool) {
+func (r *Reconciler) record(ctx context.Context, lb *domain.LoadBalancer, deleting bool) {
 	if r.options.DNS == nil {
 		return
 	}
@@ -111,9 +112,9 @@ func (r *Reconciler) record(ctx context.Context, lb *loadbalancer.LoadBalancer, 
 	name := lb.Hostname(r.options.Zone)
 	record, err := r.options.DNS.Record(ctx, name)
 	switch lb.PlanRecord(record, err, deleting) {
-	case loadbalancer.PublishRecord:
+	case domain.PublishRecord:
 		lb.RecordPublished(r.options.DNS.Publish(ctx, name, lb.Snapshot().Address))
-	case loadbalancer.RemoveRecord:
+	case domain.RemoveRecord:
 		// 删除结果由下一轮回读确认后才放行 VIP 释放。
 		_ = r.options.DNS.Remove(ctx, name)
 	}
