@@ -13,6 +13,8 @@ on:
       - 'internal/testenv/**'
       - 'hack/integration-test.sh'
       - 'hack/aside/**'
+      - 'Dockerfile'
+      - '.dockerignore'
       # 依赖升级（含 k8s.io，envtest 版本随之变化）也要重跑：A 侧对照记录的是特定 Kubernetes 版本的行为。
       - 'go.mod'
       - '.github/workflows/controlplane-integration.yml'
@@ -67,3 +69,18 @@ jobs:
 
       - name: Test control plane integration with real PostgreSQL
         run: make test-controlplane-integration
+
+  # 镜像只在发布时构建：这里确认 controlplane target 能构建，go:embed 的文件没有被 .dockerignore 排除。
+  image:
+    runs-on: ubuntu-26.04
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Build control plane image
+        run: docker build --target controlplane --tag ayatori-controlplane:ci .
+
+      - name: Run it
+        run: docker run --rm ayatori-controlplane:ci --help

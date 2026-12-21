@@ -32,6 +32,8 @@ RUN CGO_ENABLED=0 GOOS=${TARGETOS:-linux} GOARCH=${TARGETARCH} go build -trimpat
 RUN CGO_ENABLED=0 GOOS=${TARGETOS:-linux} GOARCH=${TARGETARCH} go build -trimpath -o ayatori-api ./cmd/ayatori-api
 # cloud-provider（ADR-0028）由消费方部署在 workload 集群，单独成镜像（target cloud-provider），同一版本。
 RUN CGO_ENABLED=0 GOOS=${TARGETOS:-linux} GOARCH=${TARGETARCH} go build -trimpath -o cloud-provider ./cmd/cloud-provider
+# 原生控制面（ADR-0029）单独成镜像（target controlplane）；reconciler 子进程是同一二进制的隐藏子命令。
+RUN CGO_ENABLED=0 GOOS=${TARGETOS:-linux} GOARCH=${TARGETARCH} go build -trimpath -ldflags "-X main.version=${VERSION}" -o ayatori-controlplane ./cmd/ayatori-controlplane
 
 # workload 集群只需要 cloud-provider：docker build --target cloud-provider。
 FROM gcr.io/distroless/static:nonroot@sha256:8ce6dd87e9823c5b48dcfb2c8604714ccb351ce59607327bcc4957448da279b5 AS cloud-provider
@@ -39,6 +41,12 @@ WORKDIR /
 COPY --from=builder /workspace/cloud-provider .
 USER 65532:65532
 ENTRYPOINT ["/cloud-provider"]
+
+FROM gcr.io/distroless/static:nonroot@sha256:8ce6dd87e9823c5b48dcfb2c8604714ccb351ce59607327bcc4957448da279b5 AS controlplane
+WORKDIR /
+COPY --from=builder /workspace/ayatori-controlplane .
+USER 65532:65532
+ENTRYPOINT ["/ayatori-controlplane"]
 
 # 默认 target：控制面镜像（manager、ayatori-api、client-credentials）。
 # Refer to https://github.com/GoogleContainerTools/distroless for more details
